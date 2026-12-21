@@ -236,18 +236,18 @@ Hub/设备运维后台 UI 与管理 API：布局、向量门户、统计侧栏�
 
 ### Requirement: device admin SHALL provide paginated wx account list
 
-`device-service` MUST 暴露 `GET /device/admin/api/wx/list`，鉴权与现有 device admin 一致（Header `X-Admin-Password`）。查询参数：`page`（默认 1）、`pageSize`（默认 20，最大 100）、可选 `q`（模糊匹配 wx.id、deviceNo、unionid、account）。响应 MUST 包含 `list`、`total`、`page`、`pageSize`；`list` 每项 SHALL 至少含 `id`（wxId）、`deviceNo`、`unionid`、`platform`、`account`（用户名账号若有）、`createdAt`（wx 账号创建 Unix 秒，0 表示未知）。列表 MUST **仅**包含 `is_simulated=0` 的真实用户；`is_simulated=1` 的行 MUST NOT 出现在 `list` 或 `total` 计数中。
+`device-service` MUST 暴露 `GET /device/admin/api/wx/list`，鉴权与现有 device admin 一致（Header `X-Admin-Password`）。查询参数：`page`（默认 1）、`pageSize`（默认 20，最大 100）、可选 `q`（模糊匹配 wx.id、deviceNo、unionid、account）。响应 MUST 包含 `list`、`total`、`page`、`pageSize`；`list` 每项 SHALL 至少含 `id`（wxId）、`deviceNo`、`unionid`、`platform`、`account`（用户名账号若有）、`createdAt`（wx 账号创建 Unix 秒，0 表示未知）、**`deviceModel`（设备型号展示文案，可空字符串）**。列表 MUST **仅**包含真实用户（按现行非模拟过滤语义）；模拟用户行 MUST NOT 出现在 `list` 或 `total` 计数中。
 
 #### Scenario: 默认分页列表
 
 - **WHEN** 管理员携带有效 `X-Admin-Password` 请求 `GET /device/admin/api/wx/list` 且未传分页参数
 - **THEN** 响应 SHALL 返回第一页 wx 记录且 `page=1`
-- **AND** `list` MUST NOT 含 `is_simulated=1` 的 wxId
+- **AND** `list` 每项 MUST 含 `deviceModel` 字段（无型号时为空串）
 
 #### Scenario: 关键字搜索
 
 - **WHEN** 管理员请求 `q=138` 且存在 deviceNo 或 id 匹配的非模拟 wx 行
-- **THEN** 响应 `list` SHALL 仅包含匹配的非模拟项
+- **THEN** 响应 MUST 仅包含匹配的真实用户行，且含 `deviceModel` 字段
 
 #### Scenario: 经 gateway-app 反代可达
 
@@ -2205,3 +2205,44 @@ cash-service MUST 提供 `GET /cash/admin/api/vip/product` 与 `POST /cash/admin
 - **THEN** 页面 SHALL 展示 polish 相关字段（含模型、并发、缓冲池）且 SHALL NOT 调用 voice/clinic 配额 API
 
 ---
+
+### Requirement: Hub 设备管理 MUST 提供宝宝号改名操作
+
+加载设备管理 Hub 页时，系统 MUST 为已注册宝宝提供改名入口：运维可指定或生成新 `deviceNo`，经二次确认后调用 device 管理改名 API。成功后页面 MUST 展示新号；失败 MUST 展示可读错误且 MUST NOT 静默假装成功。Hub MUST 另提供可不依赖列表当前行的自由填写入口，使运维可同时输入旧号与新号以发起或重试改名。
+
+#### Scenario: 运维确认改名
+
+- **WHEN** 运维在 Hub 对某已注册宝宝提交新号并确认
+- **THEN** Hub MUST 调用改名 API，成功后 MUST 以新号更新展示
+
+#### Scenario: 取消确认
+
+- **WHEN** 运维在二次确认时取消
+- **THEN** Hub MUST NOT 调用改名 API
+
+#### Scenario: 自由填写旧号与新号补迁
+
+- **WHEN** 运维在 Hub 自由填写入口输入非空 `oldDeviceNo` 与 `newDeviceNo` 并确认
+- **THEN** Hub MUST 以该双号调用改名 API（MUST NOT 要求旧号仍出现在当前设备列表行上）
+
+### Requirement: Hub SHALL 提供商户订阅运维页
+系统 MUST 在运维 Hub 注册商户运维静态页（或等价模块），使用 `AdminCommon.requireAdmin()` 与 `adminFetch`。页面 MUST 列出商户：标识/店名、是否曾开通、付费来源、`expire_at`、剩余或欠费状态。浏览器 MUST NOT 发送 `X-Admin-Password`。
+
+#### Scenario: 已登录管理员打开列表
+- **WHEN** 管理员已登录 Hub 并打开商户运维页
+- **THEN** 页面 MUST 展示商户订阅状态列表
+
+#### Scenario: 未登录重定向
+- **WHEN** 未登录访问该页
+- **THEN** MUST 按 Hub 惯例要求登录
+
+### Requirement: Hub SHALL 支持选定商户设置绝对到期日
+商户运维页 MUST 允许选择某一商户并提交 **绝对到期时间**，调用 care-commerce 授期 API。成功后 MUST 刷新该行状态。MUST 提供商户月费（默认 1000 元/月）的读取与更新入口（可同页或链到商品配置）。
+
+#### Scenario: 授期成功
+- **WHEN** 管理员为商户提交合法未来绝对到期日并保存
+- **THEN** 列表 MUST 显示更新后的 `expire_at` 且非欠费
+
+#### Scenario: 改月费
+- **WHEN** 管理员将商户连续订阅月费改为非默认分值并保存
+- **THEN** 后续商户读价 MUST 反映新 `price_fen`

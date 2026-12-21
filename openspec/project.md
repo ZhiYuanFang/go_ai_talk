@@ -42,7 +42,7 @@
 | `llm-lanes` | LLM 车道、配额、aimodel 退役 |
 | `legal-site` | 隐私政策、用户协议、公司法律页 |
 | `media-release` | APK/OSS CDN、App 状态横幅 |
-| `merchant-console` | 商户 B 端台、虚拟宝宝配额/分发、商户 JWT/SSE、Vue 玻璃拟态面板（变更 `merchant-console-multi-baby` 归档后升主规格） |
+| `merchant-console` | 商户 B 端台、虚拟宝宝配额/分发、商户 JWT/SSE、Vue 玻璃拟态面板 |
 
 ## 工程约束指针
 

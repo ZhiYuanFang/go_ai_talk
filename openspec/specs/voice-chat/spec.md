@@ -317,12 +317,13 @@ voice MUST NOT 再提供或调用 `ConfirmIntent`（含对 `/v1/analyze/intent/c
 
 ### Requirement: 独立意图调用不得串带喂养澄清 cid
 
-成长建议、历史问答等不经过统一 chat preamble 的独立 `AnalyzeIntent` 调用 MUST NOT 自动附带喂养澄清用的本地 `conversation_id`。
+历史问答等不经过统一 chat preamble 的独立 `AnalyzeIntent` 调用 MUST NOT 自动附带喂养澄清用的本地 `conversation_id`。系统 MUST NOT 再保留成长建议类独立意图分析入口作为正式产品路径。
 
 #### Scenario: 成长建议不携带澄清 cid
 
-- **WHEN** 调用成长建议类独立意图分析
+- **WHEN** 调用成长建议类独立意图分析（若遗留调用仍存在）
 - **THEN** 请求 SHALL NOT 附带喂养澄清 pending 的 `conversation_id`
+- **AND** 系统 MUST NOT 将此类调用作为正式产品入口保留
 
 ### Requirement: 澄清续聊轮免计 AI quota
 
@@ -351,7 +352,7 @@ voice MUST NOT 再提供或调用 `ConfirmIntent`（含对 `/v1/analyze/intent/c
 
 ### Requirement: 意图落地按 Python target_type 与 action 两轴分支
 
-voice 统一意图落地（`applyUnifiedIntentResult` 及流式/非流式共用路径）MUST 以 Python `target_type` 为领域、`action` 为喂养动作，MUST NOT 将 `target_type` 直接传入 `ParseActionTargetType` 作为 CRUD 开关。权威枚举与兄弟仓 `IntentResponse` 一致：`target_type` 为 feeding|history|suggest|conversation|exit；喂养 `action` 为 start|end|one|multi|disambiguate。喂养 CRUD MUST 由 Python 经 `POST /device/history/api/event/batch` 完成；Go voice MUST NOT 调用 `DeviceHistory().AddHistory` / `UpdateHistory` / `DeleteHistory` 执行喂养写库。
+voice 统一意图落地（`applyUnifiedIntentResult` 及流式/非流式共用路径）MUST 以 Python `target_type` 为领域、`action` 为喂养动作，MUST NOT 将 `target_type` 直接传入 `ParseActionTargetType` 作为 CRUD 开关。权威枚举与兄弟仓对齐时，`target_type` 可仍含历史字面 `suggest`，但 Go voice MUST NOT 将其作为成长建议写库或专用 LLM 路径的触发条件。喂养 `action` 为 start|end|one|multi|disambiguate。喂养 CRUD MUST 由 Python 经 `POST /device/history/api/event/batch` 完成；Go voice MUST NOT 调用 `DeviceHistory().AddHistory` / `UpdateHistory` / `DeleteHistory` 执行喂养写库。
 
 #### Scenario: feeding + one 由 Python batch 落库
 
@@ -374,7 +375,7 @@ voice 统一意图落地（`applyUnifiedIntentResult` 及流式/非流式共用�
 
 ### Requirement: 非喂养领域按 target_type 分流
 
-当 `need_confirm=false` 时：`target_type=history` MUST 走历史查询/search 类处理（Python 回复或读 history，不在 Go 写库）；`target_type=suggest` MUST 走成长建议类处理；`target_type=exit` MUST 走退出；`target_type=conversation` 或空 MUST 仅返回自然语言而不做喂养 CRUD。
+当 `need_confirm=false` 时：`target_type=history` MUST 走历史查询/search 类处理（Python 回复或读 history，不在 Go 写库）；`target_type=suggest` MUST NOT 触发成长建议生成、写库或专用 LLM 路径（可按自然语言透传或与 conversation 同等对待）；`target_type=exit` MUST 走退出；`target_type=conversation` 或空 MUST 仅返回自然语言而不做喂养 CRUD。
 
 #### Scenario: history 不误入 conversation 早退
 
@@ -385,6 +386,11 @@ voice 统一意图落地（`applyUnifiedIntentResult` 及流式/非流式共用�
 
 - **WHEN** `target_type=conversation` 或空
 - **THEN** voice SHALL 仅回复内容，SHALL NOT 写入喂养 history
+
+#### Scenario: suggest 字面不落成长建议库
+
+- **WHEN** `target_type=suggest` 且 `need_confirm=false`
+- **THEN** voice MUST NOT 向 `suggest` 表写入，MUST NOT 调用已删除的成长建议生成函数
 
 ### Requirement: disambiguate 不落库
 

@@ -1,10 +1,10 @@
-# Spec Delta
+# merchant-console Specification
 
 ## Purpose
 
 商户 B 端控制台：独立登录、虚拟宝宝配额与店员分发、玻璃拟态主面板与多宝宝 SSE 实时刷新，使门店可运营喂养宝宝而不混入 C 端会话。
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: 商户 SHALL 以店名密码自由注册并仅登后台
 系统 MUST 提供商户注册与登录（店名+密码）。成功登录 MUST 签发 **商户 JWT**（主体为商户主键，MUST NOT 使用 wx JWT）。持商户 JWT MUST 仅可访问商户后台 API/页面；MUST NOT 用商户 JWT 调用 C 端 App 受保护接口。

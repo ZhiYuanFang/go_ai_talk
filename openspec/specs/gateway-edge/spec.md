@@ -91,6 +91,7 @@ gateway-app / gateway-service 边缘：CORS、JWT、反代、WS 委托、官网�
 
 - `babyName`（string）：来自 device `wx/list` 透传；无则空串。
 - `lastAt`（int64）：该 wxId 在统计时间窗口内最近一次成功客户端上报的 Unix 秒；窗口内无记录 MUST 为 `0`。
+- **`deviceModel`（string）**：来自 device `wx/list` 透传的设备型号展示文案；无则空串。
 
 请求 MUST 接受可选 `days`（与其它 client-usage 读接口一致，窗口上限 30 天）。`lastAt` MUST 经 `cachekit` 读取既有 client-usage per-wx last 键并取 max，再按 `days` 过滤；MUST NOT 直连他域库表。
 
@@ -98,6 +99,11 @@ gateway-app / gateway-service 边缘：CORS、JWT、反代、WS 委托、官网�
 
 - **WHEN** device 侧该 wx 有非空 `babyName` 且出现在 client-usage wx-list 本页
 - **THEN** 响应项 MUST 含相同 `babyName`
+
+#### Scenario: 透传型号
+
+- **WHEN** device 侧该 wx 有非空 `deviceModel` 且出现在 client-usage wx-list 本页
+- **THEN** 响应项 MUST 含相同 `deviceModel`
 
 #### Scenario: 无上报时 lastAt 为 0
 
@@ -332,7 +338,7 @@ Bearer 中间件 MUST 区分 Admin JWT（`aud=gateway-admin`）与用户 access 
 
 ### Requirement: api-usage-stats.html SHALL provide standalone admin UI
 
-html` MUST 通过 `/device/admin/api-usage-stats` 提供（**仅 App 网关**）。 页面 MUST 使用 Hub Admin JWT（`admin-common. js`）调用读 API，MUST NOT 使用 `X-Admin-Password`。 页面 SHALL 提供「按 API」「按用户」两个视图； 页脚或说明区 SHALL 注明：用户维度仅统计 `wxId>0` 的已登录账号； 页面 SHALL 提供排序选择，默认按调用次数降序，可选最近调用降序。 「按用户」视图 MUST 调用 `GET /device/admin/api/usage/wx-list`（MUST NOT 直接调用 `wx/list`）。 「按用户」wx 表格 MUST 展示列：wxId、UCG 昵称、注册时间（`createdAt=0` 显示「—」）、设备号、unionid、平台、用户名账号。 API 下钻用户表 MUST 展示列：wxId、UCG 昵称、次数、最近调用。
+`api-usage-stats.html` MUST 经 `/device/admin/api-usage-stats`（仅 App 网关）提供，使用 Hub Admin JWT，MUST NOT 使用 `X-Admin-Password`。页面 SHALL 提供「按 API」「按用户」视图与排序；「按用户」MUST 调 `GET /device/admin/api/usage/wx-list`。按用户表 MUST 含型号列（`deviceModel`，空显示「—」）。 The system SHALL keep nickname/createdAt drill-down behavior.
 
 #### Scenario: 独立页在有效 token 下查看 API 列表
 
@@ -342,13 +348,23 @@ html` MUST 通过 `/device/admin/api-usage-stats` 提供（**仅 App 网关**）
 #### Scenario: 按用户从 wx 列表点选
 
 - **WHEN** 管理员切换到「按用户」视图
-- **THEN** 页面 SHALL 展示非模拟 wx 账号列表且含 UCG 昵称与注册时间
-- **AND** 点选某 wxId 后 SHALL 展示该用户的 API 调用列表
+- **THEN** 页面 SHALL 展示非模拟 wx 账号列表并含 UCG 昵称与注册时间
+- **AND** 点选某 wxId 后 SHALL 展示该用户的 API 频率列表
 
 #### Scenario: API 下钻展示昵称
 
-- **WHEN** 管理员在「按 API」视图对某 API 点击下钻
-- **THEN** 下钻用户表 MUST 展示每行 wxId 的 UCG 昵称
+- **WHEN** 管理员在「按 API」视图点某 API 进入下钻
+- **THEN** 下钻用户表 MUST 展示每个 wxId 的 UCG 昵称
+
+#### Scenario: 按用户表展示型号列
+
+- **WHEN** 管理员打开按用户视图且某行 `deviceModel` 为 `xiaomi`
+- **THEN** 该行「型号」列 MUST 显示 `xiaomi`
+
+#### Scenario: 型号为空
+
+- **WHEN** 某行 `deviceModel` 为空
+- **THEN** 「型号」列 MUST 显示「—」（或等价占位）
 
 ### Requirement: device admin SHALL link to API usage stats from device record card
 
@@ -375,7 +391,7 @@ html` MUST 通过 `/device/admin/api-usage-stats` 提供（**仅 App 网关**）
 
 ### Requirement: Admin usage wx-list API SHALL return enriched wx rows for usage stats UI
 
-`GET /device/admin/api/usage/wx-list` MUST 要求有效 Admin JWT。查询参数 MUST 与 `GET /device/admin/api/wx/list` 对齐：`page`、`pageSize`、`q`（均可选，默认分页语义一致）。gateway-app MUST 经 device 契约取得非模拟 wx 分页列表（含 `createdAt`），并对当前页 wxIds 经 ucg internal `profiles/batch` 补充 `nickname`。响应 MUST 含 `list`、`total`、`page`、`pageSize`；`list` 每项 SHALL 至少含 `id`（wxId）、`deviceNo`、`unionid`、`platform`、`account`、`createdAt`、`nickname`。
+`GET /device/admin/api/usage/wx-list` MUST 要求 Admin JWT；分页参数与 `wx/list` 对齐。gateway-app MUST 经 device 取得非模拟 wx 列表（含 `createdAt`、`deviceModel`），并对当前页经 ucg `profiles/batch` 补 `nickname`。响应 `list` 每项 SHALL 含 `id`、`deviceNo`、`unionid`、`platform`、`deviceModel`、`account`、`createdAt`、`nickname`。
 
 #### Scenario: Usage wx-list returns nickname and createdAt
 
@@ -385,8 +401,13 @@ html` MUST 通过 `/device/admin/api-usage-stats` 提供（**仅 App 网关**）
 
 #### Scenario: Usage wx-list excludes simulated from total
 
-- **WHEN** 库中存在模拟用户且存在真实用户
+- **WHEN** 库中存在模拟用户与大量真实用户
 - **THEN** `total` MUST 仅统计 `is_simulated=0` 的行数
+
+#### Scenario: 透传型号
+
+- **WHEN** device `wx/list` 某行 `deviceModel` 为 `iPhone11` 且经 usage wx-list 返回该行
+- **THEN** 响应项 MUST 含相同 `deviceModel`
 
 ### Requirement: Admin usage detail list items SHALL include display nickname
 
@@ -560,14 +581,17 @@ gateway-app-server 的历史 WebSocket 在首帧 `auth` 后，**SHALL** 校验 a
 
 ### Requirement: refresh 重新签发的 access SHALL 同步 device_no 声明
 
-gateway-app-server 在处理 **`POST /device/app/api/token/refresh`** 时，**SHALL** 在签发新 access JWT 时写入 **与当前 wx 会话权威一致的 `device_no` 声明**（以 device-service 返回或网关侧明确规则为准），以避免换绑后长期持有错误 `device_no` claim 的策略 **MUST** 在 design 的 D5 中落地为单一实现。
+gateway-app-server 在处理 **`POST /device/app/api/token/refresh`** 时，**SHALL** 在签发新 access JWT 时写入 **与当前 wx 会话权威一致的 `device_no` 声明**。当 `wxId>0` 时，权威 `device_no` MUST 来自 device-service 按 wx 主键查询的当前绑定（或网关侧同等单一规则），MUST NOT 仅复制 refresh 载荷中携带的旧 `device_no` 字符串。`wxId=0` 的纯设备会话 MUST 继续以 refresh 载荷中的设备号为准，且该号 MUST 仍能通过设备注册校验策略（若实现侧增加校验）。本策略用于避免换绑或宝宝号改名后长期持有错误 `device_no` claim。
 
 #### Scenario: 刷新成功
 
-- **WHEN** refresh_token 有效且旋转策略允许签发新 access
-- **THEN** 新 access JWT **MUST** 包含更新后的 **`device_no` 声明**（若设备域当前已绑定）
+- **WHEN** refresh_token 有效且旋转策略允许签发新 access，且 `wxId>0`、device 域当前绑定非空
+- **THEN** 新 access JWT **MUST** 包含与 device 域当前绑定一致的 **`device_no` 声明**
 
----
+#### Scenario: 换绑或改名后刷新拿到新号声明
+
+- **WHEN** refresh 载荷仍携带旧 `device_no` 字符串，但 device 域该 wx 当前绑定已变为新号
+- **THEN** 新 access（及新 refresh 载荷若写入 device_no）MUST 使用新号，MUST NOT 继续签发旧号声明
 
 ### Requirement: Gateway-app 根路径承载胖宝官网
 
@@ -583,40 +607,50 @@ gateway-app-server 在处理 **`POST /device/app/api/token/refresh`** 时，**SH
 
 ### Requirement: 官网展示母婴喂养定位与事件卡片
 
-官网页面 SHALL 以玻璃拟态风格展示品牌定位文案，并 SHALL 展示从数据库权威链路读取的事件列表。每个事件项 MUST 至少包含事件名与事件 logo；若 logo 为 path-only 资源，前端或聚合接口 MUST 能将其解析为当前站点可访问的同源地址。除喂养事件卡片外，页面 SHALL 包含独立的产品能力区块（见「官网展示三大产品能力柱」），首屏定位 MUST 覆盖 0–18 月新手妈妈的喂养、轻社交与 AI 价值。
+官网页面 SHALL 以浅色克制高档视觉（非粉紫玻璃英雄风）展示品牌定位，并 SHALL 展示从数据库权威链路读取的事件列表（用于「宝宝信息记录」叠放展示等）。每个事件项 MUST 至少包含事件名与事件 logo；若 logo 为 path-only，MUST 可解析为当前站点可访问地址。页面能力叙事 MUST 对齐现网：**智能预测与提醒、宝宝信息记录与统计可视化、语音记事与查询、实体音箱连接能力**；MUST NOT 以同月龄轻社交/UGC 社区、胖宝诊疗、「值得留意」等已关闭或退役能力作为主宣传。
 
 #### Scenario: 官网首屏展示品牌定位
+
 - **WHEN** 用户打开官网首页
-- **THEN** 页面 SHALL 明确表达面向 0–18 月新手妈妈（或等价阶段化表述），以及「喂养记录更便捷、同月龄轻社交、AI 智能陪伴」等核心信息，而不仅限于单一喂养工具定位
+- **THEN** 页面 SHALL 明确表达面向 0–18 月新手妈妈（或等价阶段化表述），以及记录、预测提醒、语音记事/查询、实体音箱连接等现网价值，而不仅限于单一喂养工具或轻社交定位
 
 #### Scenario: 官网展示事件 logo 与事件名
+
 - **WHEN** 官网聚合到至少一条事件数据
-- **THEN** 页面 SHALL 为每条事件渲染事件 logo 与事件名，且 logo 地址 MUST 可被当前官网域名直接访问
+- **THEN** 页面 SHALL 能将事件 logo 与事件名用于宝宝信息记录相关展示，且 logo 地址 MUST 可被当前官网域名直接访问
 
 #### Scenario: 喂养事件区说明对齐小月龄场景
-- **WHEN** 用户查看 `#events` 喂养事件区块
+
+- **WHEN** 用户查看宝宝信息记录相关区块
 - **THEN** 区块说明文案 SHOULD 提及小月龄高频照护场景（如吃奶、睡觉、换尿布）及语音记录等等价表述
 
 ### Requirement: 官网提供匿名只读聚合数据接口
 
-系统 SHALL 提供一个适用于官网匿名访问的只读聚合接口，由 `gateway-app-server` 统一返回官网所需的事件展示数据、Android 下载信息与 iOS 下载说明。该接口 MUST 通过服务契约或本进程已有能力获取数据，MUST NOT 让前端直接调用受保护业务接口或跨服务直连数据库。接口返回的 `heroTitle`、`heroSubtitle`、`serviceSummary` MUST 与官网 0–18 月新手妈妈及「喂养 + 轻社交 + AI」三角定位一致。
+系统 SHALL 提供适用于官网匿名访问的只读聚合接口，由 `gateway-app-server` 统一返回官网所需的事件展示数据、Android 下载信息与 iOS 下载说明。该接口 MUST 通过服务契约或本进程已有能力获取数据，MUST NOT 让前端直接调用受保护业务接口或跨服务直连数据库。接口返回的 Hero 类文案字段若仍含旧社交叙事，前端展示 MUST 以现网文案为准（MAY 同步清洗后端默认串）。
 
 #### Scenario: 匿名读取官网数据
+
 - **WHEN** 未登录用户请求官网聚合接口
-- **THEN** 系统 SHALL 返回成功响应，其中包含事件列表、Android 下载展示信息、iOS 下载说明，以及已更新语义的 Hero 文案字段
+- **THEN** 系统 SHALL 返回成功响应，其中包含事件列表、Android 下载展示信息与 iOS 下载说明
 
 #### Scenario: 官网数据来源遵守服务边界
+
 - **WHEN** `gateway-app-server` 组装官网响应
 - **THEN** 系统 MUST 通过现有服务契约读取事件权威数据，并复用本进程版本信息读取能力，MUST NOT 新增跨服务直连他域库表行为
 
 ### Requirement: 官网展示 Android 下载二维码与 iOS 指引
 
-官网 SHALL 提供独立的应用下载区块。Android 下载区 MUST 基于数据库中的最新下载链接生成二维码并展示可点击下载入口：当最新行为 OSS objectKey 时，聚合接口 MUST 返回 CDN 绝对 URL；当最新行为历史 path-only 时，MUST 仍拼出 gateway 可访问的绝对地址。iOS 下载区 MUST 提示用户前往 App Store 搜索“胖宝”下载。
+官网 SHALL 提供应用下载能力：Android MUST 基于最新下载链接生成二维码并提供可点击入口；iOS MUST 提示前往 App Store 搜索或直达「胖宝」。下载 UI MUST 以**弹层/模态**为主入口（可由导航或 Hero CTA 打开），MUST NOT 强制占据首屏大段双列下载区。当最新行为 OSS objectKey 时，聚合接口 MUST 返回 CDN 绝对 URL；历史 path-only MUST 仍拼出可访问绝对地址。
 
 #### Scenario: Android 存在可下载版本（OSS）
 
 - **WHEN** 版本表存在最新 Android 下载记录且 `download_url` 为 `apk/` objectKey
-- **THEN** 官网聚合接口 SHALL 返回 CDN 绝对 Android 下载地址，页面 SHALL 生成对应二维码并展示下载入口
+- **THEN** 官网聚合接口 SHALL 返回 CDN 绝对 Android 下载地址，用户打开下载弹层后页面 SHALL 生成对应二维码并展示下载入口
+
+#### Scenario: iOS 下载说明固定展示
+
+- **WHEN** 用户打开下载弹层
+- **THEN** 页面 SHALL 展示前往 App Store 获取「胖宝」的指引或直达链接
 
 #### Scenario: Android 存在可下载版本（历史 path）
 
@@ -628,54 +662,75 @@ gateway-app-server 在处理 **`POST /device/app/api/token/refresh`** 时，**SH
 - **WHEN** 版本表没有可用的 Android 下载记录
 - **THEN** 页面 SHALL 不展示失效二维码，并 SHALL 展示明确的“Android 下载暂未开放”或等价提示
 
-#### Scenario: iOS 下载说明固定展示
-
-- **WHEN** 用户查看官网下载区
-- **THEN** 页面 SHALL 展示“前往 App Store 搜索‘胖宝’下载”的文案，而不要求数据库提供 iOS 下载链接
-
 ### Requirement: 官网展示三大产品能力柱
 
-官网页面 SHALL 在 Hero 与喂养事件区块之间展示独立的「产品能力」区块（锚点 `#capabilities`），以玻璃拟态卡片呈现三大能力柱：**智能喂养记录**、**同月龄轻社交**、**AI 智能陪伴**。每柱 MUST 至少包含标题与 2 条场景化说明；移动端 MUST 可正常阅读（单列或等价布局）。
+官网页面 SHALL 按现网优先级展示产品能力叙事，覆盖至少：**智能预测与提醒**（或「喂养预测与提醒」）、**宝宝信息记录（含事件可视化）**、**语音记事与查询**、**实体音箱连接能力**。文案 MUST NOT 以同月龄社区发帖/关注/私信或「胖宝诊疗」作为主柱宣传；MUST NOT 出现付费、会员、邀请开通等营销表述；MUST NOT 以「语音 AI 问答」「AI 作答」「AIGC」「按月龄给建议」或「不能替代就医/医生诊断」作为现行宣传或免责主文案。移动端 MUST 可正常阅读。实体音箱区块的视频呈现 MUST 继续遵守内嵌 promo、不展示 tutorial 的既有约定。
 
-#### Scenario: 用户浏览产品能力区块
-- **WHEN** 用户打开官网首页并滚动至 `#capabilities`
-- **THEN** 页面 SHALL 展示上述三柱，且文案 MUST 涵盖语音记事件、同阶段妈妈社区（发帖/关注/私信）、AI 语音助手与智能喂养问答等等价能力描述
+#### Scenario: 用户浏览产品能力
+
+- **WHEN** 用户打开官网首页并浏览能力相关区块
+- **THEN** 页面 SHALL 展示预测提醒、宝宝信息记录、语音记事/查询、实体音箱连接等相关说明，MUST NOT 将「语音 AI 问答」或就医免责作为现行主能力/主免责文案，且 MUST NOT 将 UGC 社区或诊疗作为现行主能力宣传
+
+#### Scenario: 官网禁止付费营销文案
+
+- **WHEN** 用户阅读官网全文（含 Hero、能力区、弹层、页脚）
+- **THEN** 页面 MUST NOT 出现付费开通、会员订阅、邀请码开通等营销文案
 
 #### Scenario: 导航可跳转至产品能力
-- **WHEN** 用户点击导航中的「产品能力」或等价链接
-- **THEN** 页面 SHALL 滚动至 `#capabilities` 锚点
+
+- **WHEN** 用户点击导航中的「预测提醒」「宝宝记录」「语音记事」「实体音箱」或等价链接
+- **THEN** 页面 SHALL 滚动至对应能力锚点
 
 ### Requirement: 官网面向 0-18 月新手妈妈定位
 
-官网首屏（Hero）SHALL 明确面向 **0–18 月新手妈妈** 或等价表述（如 kicker 含「0–18 月」）。Hero MUST 同时传达「喂养记录」「同月龄连接」「AI 问答」三类价值，而非仅喂养工具定位。
+官网首屏（Hero）SHALL 明确面向 **0–18 月新手妈妈** 或等价表述。Hero MUST 传达记录、预测提醒、语音记事/查询与实体音箱连接等现网价值，而非仅喂养工具或轻社交定位。顶栏 MUST NOT 在滚动时 sticky 置顶。
 
 #### Scenario: 首屏展示阶段化定位
+
 - **WHEN** 用户打开官网首页
-- **THEN** Hero 区域 SHALL 包含 0–18 月或新手妈妈阶段化定位文案，且副标题或 metric 卡片 MUST 提及社交与 AI 能力
+- **THEN** Hero 区域 SHALL 包含 0–18 月或新手妈妈阶段化定位文案
 
 #### Scenario: SEO meta 覆盖核心关键词
+
 - **WHEN** 爬虫或浏览器读取页面 `<head>`
-- **THEN** `<title>` 与 `<meta name="description">` MUST 包含喂养记录相关表述，并 SHOULD 包含 0–18 月、AI、同月龄或社区等关键词中的至少两项
-
-### Requirement: 官网 AI 能力合规表述
-
-官网展示 AI 能力时 SHALL 使用「智能喂养问答」或等价非医疗措辞，MUST NOT 单独使用「诊疗」作为官网主宣传语。页面 MUST 包含简短免责声明，说明 AI 回答仅供参考、不能替代医生诊断。
-
-#### Scenario: AI 能力柱不含诊疗主宣传
-- **WHEN** 用户阅读 `#capabilities` 中 AI 相关文案
-- **THEN** 页面 SHALL NOT 以「胖宝诊疗」作为唯一或主标题对外展示，SHALL 使用智能问答/AI 助手等表述
-
-#### Scenario: 展示 AI 免责声明
-- **WHEN** 用户浏览含 AI 描述的区块或页脚
-- **THEN** 页面 SHALL 展示等价于「AI 回答仅供参考，不能替代医生诊断」的免责声明
+- **THEN** `<title>` 与 `<meta name="description">` MUST 包含喂养/记录相关表述，并 SHOULD 包含预测、语音记事、实体音箱等现网关键词中的至少一项；MUST NOT 以社区/诊疗为唯一卖点
 
 ### Requirement: 官网 Footer 法律页链接
 
-官网页脚 SHALL 提供指向隐私政策与用户协议的可见链接，分别对应 `/privacy-policy.html` 与 `/user-agreement.html`（或 gateway-app 注册的等价路由）。
+官网页脚 SHALL 提供指向隐私政策与用户协议的可见链接（`/privacy-policy.html`、`/user-agreement.html`），并 SHALL 展示公司中英文全称、客服邮箱 `pangbao@cuplay.top`、ICP 备案号「浙ICP备2024101366号」（可链至工信部）。页脚布局 MUST 相对紧凑；MUST NOT 展示运维旁白类文案。
 
-#### Scenario: 页脚可访问法律文档
+#### Scenario: 页脚可访问法律文档与主体信息
+
 - **WHEN** 用户查看官网页脚
-- **THEN** 页面 SHALL 展示可点击的「隐私政策」与「用户协议」链接，且链接 MUST 在同源 gateway-app 域名下可访问
+- **THEN** 页面 SHALL 可见公司主体、ICP、邮箱以及可点击的隐私政策与用户协议链接
+
+### Requirement: 官网实体音箱区块 MUST 内嵌 promo 能力演示且不展示 tutorial
+
+官网 `#xiaozhi`（或等价实体音箱连接能力区块，位置可保持现网中后段）MUST 在已配置 `promo` 槽时，将能力演示视频以页面内嵌 `<video>`（或等价）直接展示，MUST 随视口宽度缩放且画面整段可见（如 `width:100%` + `object-fit:contain`），MUST NOT 将 `promo` 藏在点击按钮后的弹层中才能观看。官网 MUST NOT 展示 `tutorial`（绑定教学）槽：即便匿名 `guide-videos` 列表含该槽，前端 MUST 忽略不渲染。未配置 `promo` 时 MUST 展示简短「准备中」或等价提示，MUST NOT 留下失效按钮。用户面文案 MUST 使用「实体音箱连接能力」或等价通俗表述，MUST NOT 以「小智 MCP」等难懂术语作为该区块主标题。
+
+#### Scenario: 已配置 promo 时内嵌可见
+
+- **WHEN** 匿名 guide-videos 返回含 `slot=promo` 且 `videoCdnUrl` 非空的项
+- **THEN** 官网音箱区块 SHALL 直接内嵌可播放该 URL 的视频控件，且用户调整窗口宽度时视频画面 SHALL 保持完整可见（不得仅露出局部需横向裁切才能看懂）
+
+#### Scenario: tutorial 不在官网出现
+
+- **WHEN** guide-videos 同时返回 `promo` 与 `tutorial`
+- **THEN** 官网 SHALL 仅展示 `promo` 内嵌视频，SHALL NOT 渲染绑定教学按钮、弹层入口或第二条内嵌 tutorial
+
+#### Scenario: 文案为实体音箱连接能力
+
+- **WHEN** 用户阅读官网导航、Hero 或音箱能力区块
+- **THEN** 用户可见主表述 SHALL 为实体音箱连接能力或等价通俗说法，而非以「小智 MCP」为主标题
+
+### Requirement: 官网语音能力 MUST 以记事与查询表述且无 AIGC/就医免责
+
+官网原语音相关区块（锚点可仍为 `#ai`）MUST 以「语音记事」「语音查询」或等价工具化标题与说明呈现：强调开口记录进时间线、口语查询最近喂养记录等；MUST NOT 使用「语音 AI」「AI 问答」「参考作答」「生成回答」等主宣传；MUST NOT 展示「AI 回答仅供参考，不能替代医生诊断」或等价就医免责句。导航、Hero、`<meta name="description">` MUST 与上述表述一致。
+
+#### Scenario: 语音区块无 AIGC 与就医免责
+
+- **WHEN** 用户阅读官网语音相关区块与页头 SEO
+- **THEN** 可见文案 SHALL 描述语音记事与/或查询，MUST NOT 出现「语音 AI 问答」「AI 回答」或「不能替代医生诊断」类句子
 
 ---
 
@@ -1454,3 +1509,55 @@ AASA 内容 MUST 使用 `appIDs = ["<TEAM_ID>.com.fzy.pangbao"]` 的结构，其
 - **THEN** 系统 SHALL NOT 将该请求记入 App API 使用统计
 
 ---
+
+### Requirement: client-usage-stats.html SHALL show device model column
+
+`resource/public/client-usage-stats.html` 的「按用户」wx 表格 MUST 在「平台」列旁展示「型号」列，值为 `deviceModel`；空值 MUST 显示「—」（或等价占位）。MUST NOT 要求运维从枚举下拉选择型号。
+
+#### Scenario: 有型号时展示原文
+
+- **WHEN** 管理员打开客户端使用统计按用户表且某行 `deviceModel` 为 `huawei`
+- **THEN** 该行型号列 MUST 显示 `huawei`
+
+### Requirement: gateway-app SHALL 支持按账号吊销 App refresh 会话
+
+gateway-app-server MUST 提供可信内部或管理路径，按 `wxId`（可批量）使该账号现有 App refresh 令牌失效，从而使客户端在不修改 Flutter 的前提下无法静默刷新并 MUST 走既有登录流。宝宝号改名编排 MUST 在数据迁移成功后对该宝宝当前绑定的全部 `wxId` 触发吊销。纯设备会话（`wxId=0`）若仍持有旧号 refresh，MUST 同样无法继续刷新成功。
+
+#### Scenario: 改名后 refresh 失败
+
+- **WHEN** 某 wx 曾绑定旧宝宝号且改名流程已对其执行会话吊销
+- **THEN** 客户端使用该账号改名前签发的 refresh 调用 `POST /device/app/api/token/refresh` MUST 失败
+
+#### Scenario: 重登获得新号
+
+- **WHEN** 吊销后用户通过既有聚合登录成功且其 wx 已绑定新宝宝号
+- **THEN** 登录响应 MUST 包含非空的新 `deviceNo` 与新的 access/refresh
+
+### Requirement: gateway SHALL 校验商户 JWT 并与 wx 会话隔离
+gateway-app-server MUST 识别商户后台路由的 Bearer 为 **商户 JWT**（issuer/claim 与 wx access 可区分）。校验成功 MUST 注入商户身份头（如 `X-Internal-Merchant-Id`）。MUST NOT 将商户 JWT 的 `sub` 当作 `wxId` 注入 `X-Internal-Wx-Id`。wx App 路由 MUST 继续只接受 wx access。
+
+#### Scenario: 商户路由接受商户令牌
+- **WHEN** 请求携带有效商户 JWT 访问商户 API 前缀
+- **THEN** 网关 MUST 放行并注入商户身份头
+
+#### Scenario: wx 令牌访问商户 API
+- **WHEN** 请求携带 wx access 访问商户专属 API
+- **THEN** 网关 MUST 拒绝
+
+### Requirement: gateway SHALL 提供商户多宝宝历史 SSE
+gateway-app-server MUST 注册商户 SSE 端点（路径以实现锁定），`Content-Type: text/event-stream`，鉴权为商户 JWT。连接后 MUST 按该商户当前宝宝 `device_no` 集合订阅与 App 历史通知相同的 Redis 通道，过滤后下行，每帧 MUST 含宝宝标识（`deviceNo` 或稳定 babyId）。宝宝集合变更（创建/删除归属）后 MUST 使订阅集更新（重载或热更新）。反代禁缓冲 MUST 路径限定。MUST NOT 将商户 SSE 计入 WebSocket usage 的错误桶（与历史 SSE 同类处理）。
+
+#### Scenario: 合法商户打开 SSE
+- **WHEN** 有效商户 JWT 请求商户历史 SSE
+- **THEN** 网关 MUST 建立 event-stream 且按名下 device 集合订阅
+
+#### Scenario: 无令牌拒绝
+- **WHEN** 无 Bearer 请求商户 SSE
+- **THEN** MUST NOT 建立流
+
+### Requirement: gateway SHALL 托管或反代商户 Vue SPA
+gateway（或约定边缘）MUST 向商户提供 SPA 入口（静态托管或反代），与 `/device/admin` Hub 入口分离。商户 SPA 静态资源路径 MUST 列入适当鉴权豁免（仅静态，API 仍需商户 JWT）。
+
+#### Scenario: 商户 SPA 可加载
+- **WHEN** 用户打开商户台站点根路径
+- **THEN** MUST 返回 SPA 壳且 MUST NOT 要求 Hub Admin 登录

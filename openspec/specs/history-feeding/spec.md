@@ -1175,15 +1175,6 @@ history 内部接口 MUST 对参数错误、资源不存在、服务异常返回
 - **THEN** voice MUST 从 device 服务获取，MUST NOT 依赖 history 服务返回的 `event` 表投影作为权威来源
 - **AND** 响应项 SHALL 含 `eventType`，SHALL NOT 含 `needQuantity`
 
-### Requirement: Voice MUST 在本域处理 suggest 表
-
-`voice-service` 对 **`suggest` 表** 的读写 MUST 仅在 voice 进程内通过本域 DAO 或本域服务接口完成；history-service MUST NOT 作为 suggest 数据的权威存储进程。
-
-#### Scenario: 写入每日建议
-
-- **WHEN** voice 生成并保存建议文案
-- **THEN** 持久化 MUST 发生在 voice 库 `suggest` 表路径上，MUST NOT 由 history 进程执行 `dao.Suggest` 写入
-
 ### Requirement: Voice 写入 history SHOULD 传递已知 eventUnit
 
 当 voice-service 经 device HTTP 契约已解析出 `entity.Event` 且 `Unit` 非空时，调用 history 新增/更新接口的请求体 SHOULD 携带 `eventUnit` 字段。history-service MUST 仍支持未携带时经 device 契约补全。
@@ -1199,3 +1190,73 @@ history 内部接口 MUST 对参数错误、资源不存在、服务异常返回
 - **THEN** history-service MUST 经 device 契约补全并成功写入 `event_unit=ml`
 
 ---
+
+### Requirement: history-service SHALL 支持按宝宝号迁移历史分区键
+
+history-service MUST 提供仅内部/管理可信调用方可访问的迁移接口：将 `history` 表中 `device_no=oldDeviceNo` 的行更新为 `newDeviceNo`。迁移 MUST NOT 触碰 `suggest` 表，MUST NOT 经跨库直查由他域进程执行。
+
+#### Scenario: 迁移成功
+
+- **WHEN** 可信调用方请求将旧宝宝号迁移到新宝宝号
+- **THEN** 该旧号下原有 history 行 MUST 在新号下可查，且旧号下 MUST 不再保留这些业务行
+
+### Requirement: 喂养历史写入前 MUST 校验宝宝号已注册
+
+history-service 在新增喂养历史（含 batch create）时 MUST 经 device 域契约确认请求 `deviceNo` 已注册；未注册 MUST 拒绝写入并返回可读错误。MUST NOT 仅因 Redis 缓存存在旧键而放行或改写落库 `device_no`。
+
+#### Scenario: 未注册号拒绝写入
+
+- **WHEN** 客户端或上游以未注册的 `deviceNo` 请求新增历史
+- **THEN** 系统 MUST 不插入历史行并 MUST 返回表示设备未注册的错误
+
+#### Scenario: 已注册号允许写入
+
+- **WHEN** 客户端以已注册的 `deviceNo` 请求新增合法历史
+- **THEN** 系统 MUST 按既有规则写入且落库 `device_no` MUST 等于请求号
+
+### Requirement: 商户欠费时 SHALL 拒绝新增 history 并放行 update 与 end
+当 history 写入目标 `device_no` 归属某商户且该商户权益无效（`expire_at` 已过或无有效权益）时：`AddDeviceHistory` / batch `op=create`（及等价新增行路径）MUST 拒绝并返回可读业务错误；`UpdateDeviceHistory`、闭合进行中事件的 end/update、以及只读 list/latest MUST 仍允许。闸门 MUST 落在 history 权威写入口，使 App、voice/Python batch 与商户台同源生效。无商户归属的普通 C 端宝宝 MUST NOT 受本闸门影响。
+
+#### Scenario: 欠费禁止 create
+- **WHEN** 商户已欠费且其子账户对名下宝宝请求新增一条 history
+- **THEN** history-service MUST 拒绝插入新行
+
+#### Scenario: 欠费允许 end
+- **WHEN** 商户已欠费且存在进行中 history，客户端请求 end/update 闭合
+- **THEN** 系统 MUST 允许更新且 MUST NOT 因欠费拒绝
+
+#### Scenario: 欠费允许只读
+- **WHEN** 商户已欠费且客户端请求该宝宝 history 列表
+- **THEN** 系统 MUST 返回数据
+
+#### Scenario: 非商户宝宝不受影响
+- **WHEN** 无商户归属的 parent 宝宝在任意权益状态下新增 history
+- **THEN** MUST NOT 仅因本商户闸门拒绝
+
+### Requirement: suggest 读删契约 MUST 退役
+
+系统 MUST NOT 再提供设备历史、运维 Hub 或 voice 内部的成长建议列表/删除 HTTP 契约。history-service MUST NOT 再委托 voice 查询或删除 `suggest` 行作为正式产品行为。
+
+#### Scenario: 设备历史 suggest 口下线
+
+- **WHEN** 客户端请求原 `/device/history/api/suggest` 或删除等价路径
+- **THEN** 系统 MUST NOT 返回正式业务列表契约（路由不存在或不可用）
+
+#### Scenario: Hub 运维 suggest 口下线
+
+- **WHEN** 运维请求原 `/device/admin/api/history/suggest`
+- **THEN** 系统 MUST NOT 再提供可列出成长建议行的正式管理接口
+
+### Requirement: 宝宝号迁移 MUST NOT 触碰 suggest
+
+history-service 的宝宝号分区键迁移 MUST 仅更新仍有效的本域业务表（至少含 `history`），MUST NOT 对 `suggest` 表执行 UPDATE/DELETE/INSERT。无 `suggest` 表的环境 MUST 仍能成功完成 history 段迁移。
+
+#### Scenario: 无 suggest 表时迁移仍成功
+
+- **WHEN** 可信调用方请求将旧宝宝号迁移到新宝宝号，且目标库不存在 `suggest` 表
+- **THEN** history 行 MUST 迁至新号，且迁移 MUST NOT 因缺失 `suggest` 表而失败
+
+#### Scenario: 有遗留 suggest 行也不跟迁
+
+- **WHEN** voice 库仍存在旧号下的遗留 `suggest` 行且执行宝宝号迁移
+- **THEN** 迁移流程 MUST NOT 要求或保证这些行改挂到新号

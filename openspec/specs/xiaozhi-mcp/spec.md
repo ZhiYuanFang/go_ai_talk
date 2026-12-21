@@ -308,17 +308,22 @@ cash-service MUST 维护固定两槽引导视频元数据，槽标识 MUST 为 `
 
 ### Requirement: App SHALL 返回已配置引导视频的 CDN 列表
 
-系统 MUST 提供 `GET /cash/app/api/xiaozhi-mcp/guide-videos`（Bearer）。响应 `list` MUST 仅含 `object_key` 非空的槽，每项至少含 `slot`、`title`、`videoCdnUrl`；MAY 含 `coverCdnUrl`（视频首帧缩略图 CDN）。该接口 MUST 计入 gateway-app usage 统计（MUST NOT 加入维护型 skip 列表）。
+系统 MUST 提供 `GET /cash/app/api/xiaozhi-mcp/guide-videos`（经 gateway-app 暴露）。响应 `list` MUST 仅含 `object_key` 非空的槽，每项至少含 `slot`、`title`、`videoCdnUrl`；MAY 含 `coverCdnUrl`（视频首帧缩略图 CDN）。该接口 MUST **允许匿名访问**（gateway-app Bearer 豁免或等价公开路径），以便官网未登录拉取；携带有效 App Bearer 时行为 MUST 与匿名成功响应一致（同 list 语义）。该接口 MUST NOT 计入 gateway-app usage 统计（已加入维护型 skip 列表）。
 
 #### Scenario: 仅一槽有视频
 
 - **WHEN** 仅 `promo` 已配置视频
 - **THEN** `list` 长度 MUST 为 1 且含 `slot=promo`
 
-#### Scenario: 未登录拒绝
+#### Scenario: 匿名可读
 
-- **WHEN** 请求无有效 App Bearer
-- **THEN** MUST 拒绝（MUST NOT 匿名放行）
+- **WHEN** 未登录客户端请求已豁免的引导视频列表 GET
+- **THEN** 系统 MUST 返回成功且 `list` 仅含已配置槽（MUST NOT 因缺少 Bearer 拒绝）
+
+#### Scenario: 已登录 App 仍可读
+
+- **WHEN** App 携带有效 Bearer 请求引导视频列表
+- **THEN** 系统 MUST 返回与匿名成功时相同语义的已配置槽列表
 
 ### Requirement: Flutter 小智页 SHALL 按清单展示或隐藏入口
 
@@ -858,3 +863,12 @@ device 通知 xiaozhi-mcp 的 Upsert 以及内部全量绑定列表 MUST 包含�
 - **AND** 新建 Bridge 会话保存该值
 
 ---
+
+### Requirement: 宝宝号改名时 MCP 喂养落点 MUST 跟随迁移
+
+当 device 域执行宝宝号原地改名时，系统 MUST 将 `xiaozhi_mcp_binding` 中 `device_no=oldDeviceNo` 的喂养落点更新为 `newDeviceNo`。改名后新的喂养写入 MUST 落在新号对应宝宝分区。
+
+#### Scenario: 绑定落点随改名更新
+
+- **WHEN** 某音箱绑定的喂养落点为旧宝宝号且该宝宝完成改名
+- **THEN** 该绑定行的 `device_no` MUST 为新宝宝号

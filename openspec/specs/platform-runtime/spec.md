@@ -778,7 +778,7 @@ worker-service 在启动前 SHALL 同时校验 Redis 与 RabbitMQ；任一失败
 
 #### Scenario: Voice 进程仅配置 voice 库
 
-- **WHEN** `voice-service` 的配置仅连接 `qa`/`suggest` 所在库
+- **WHEN** `voice-service` 的配置仅连接本域库（含历史遗留表所在库）
 - **THEN** 代码路径 MUST NOT 执行对 `user`/`event`/`action` 等表的 DAO；必须通过 device-service 契约
 
 #### Scenario: 评审发现 voice 包引用他域 DAO
@@ -797,7 +797,7 @@ worker-service 在启动前 SHALL 同时校验 Redis 与 RabbitMQ；任一失败
 
 ### Requirement: 表归属 MUST 与部署库一致
 
-在分库部署下，`history` 表与 `domain_outbox` MUST 仅由可连接 history 库的进程写入；`user`、`event`、`action` MUST 仅由可连接 device 库的进程写入；`qa`、`suggest` MUST 仅由可连接 voice 库的进程写入。禁止因历史单体代码路径而使用错误默认库连接组访问上述表。
+在分库部署下，`history` 表与 `domain_outbox` MUST 仅由可连接 history 库的进程写入；`user`、`event`、`action` MUST 仅由可连接 device 库的进程写入；`qa` MUST 仅由可连接 voice 库的进程写入。遗留 `suggest` 表若仍物理存在于 voice 库，MUST NOT 再作为正式业务读写面；history-service MUST NOT 为宝宝号迁移或其他业务直连 UPDATE `suggest`。禁止因历史单体代码路径而使用错误默认库连接组访问上述活跃业务表。
 
 #### Scenario: device 进程不写 history 库中的 outbox（除非显式配置）
 
@@ -808,6 +808,11 @@ worker-service 在启动前 SHALL 同时校验 Redis 与 RabbitMQ；任一失败
 
 - **WHEN** voice-service 需要新增或查询事件字典、动作记录
 - **THEN** voice MUST 通过 device 服务契约完成，MUST NOT 使用 `dao.Event` 或 `dao.Action` 直连 device 库表
+
+#### Scenario: history 迁移不写 suggest
+
+- **WHEN** history-service 执行宝宝号分区键迁移
+- **THEN** 该进程 MUST NOT 对 `suggest` 表执行写入，无论该表是否仍存在于某库
 
 ### Requirement: history 服务 MUST NOT 冒充他域数据权威
 
@@ -1675,4 +1680,3 @@ edismsgkit（可用 hack/check-service-import 与 hack/check-redis-bypass 复核
 
 - **WHEN** 评审检索 g.Redis() 于 internal/services 与 internal/controller
 - **THEN** 期望命中为 0（platform 包除外）
-
