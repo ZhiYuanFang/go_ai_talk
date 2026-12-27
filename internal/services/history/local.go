@@ -447,8 +447,8 @@ func AddDeviceHistory(ctx context.Context, item entity.History) (int64, error) {
 		historyCache.patchHistoryOnAdd(ctx, item)
 		bumpPieceCacheEpoch(ctx, item.DeviceNo)
 		publishHistoryChange(ctx, item.DeviceNo, "create", historyToNotifyPayload(ctx, item))
-		// 统一 LA：C 仅 Del pending；投影等客户端重传预测 PUT。
-		afterHistoryMutationLiveActivity(ctx, item.DeviceNo)
+		createdNonAppt := !historyEventIsAppointment(ctx, item.EventId)
+		afterHistoryMutationLiveActivityCreated(ctx, item.DeviceNo, createdNonAppt)
 	}
 	return id, err
 }

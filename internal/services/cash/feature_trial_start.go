@@ -92,5 +92,6 @@ VALUES (?, ?, ?, 0, ?, ?)`,
 		return err
 	}
 	glog.Infof(ctx, "[cash-trial-start] ok wxId=%d feature=%s days=%d", wxID, featureID, PredictTrialDurationDays)
+	ensurePredictProModelAfterUnlock(ctx, deviceNo)
 	return nil
 }

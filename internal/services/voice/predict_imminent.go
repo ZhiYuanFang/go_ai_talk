@@ -79,6 +79,7 @@ type predictImminentFirePayload struct {
 	ExpectDurationSec int64   `json:"expectDurationSec,omitempty"`
 	ExpectAmount      float64 `json:"expectAmount,omitempty"`
 	ExpectUnit        string  `json:"expectUnit,omitempty"`
+	Rail              string  `json:"rail,omitempty"` // basic|pro；空视为 basic
 }
 
 // SyncPredictImminentPending 全量替换宝宝待办并为可调度条目发延时叫醒。
@@ -178,6 +179,7 @@ func SyncPredictImminentPending(ctx context.Context, wxID int64, deviceNo string
 			ExpectDurationSec: it.ExpectDurationSec,
 			ExpectAmount:      it.ExpectAmount,
 			ExpectUnit:        it.ExpectUnit,
+			Rail:              PredictRailBasic,
 		}
 		if err := pub.PublishDelayed(ctx, eventkit.RoutingVoicePredictImminentFire.String(), delayMs, payload); err != nil {
 			glog.Warningf(ctx, "[predict-imminent] PublishDelayed failed deviceNoLen=%d eventId=%d err=%v", len(deviceNo), it.EventId, err)
@@ -276,7 +278,14 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 		return nil
 	}
 
-	list, err := loadPredictImminentPending(ctx, msg.DeviceNo)
+	rail := normalizePredictRail(msg.Rail)
+	var list []PredictImminentPendingItem
+	var err error
+	if rail == PredictRailPro {
+		list, err = LoadPredictProImminentPending(ctx, msg.DeviceNo)
+	} else {
+		list, err = loadPredictImminentPending(ctx, msg.DeviceNo)
+	}
 	if err != nil {
 		glog.Warningf(ctx, "[predict-imminent] skip reason=load_pending_err deviceNoLen=%d eventId=%d nextAt=%d err=%v",
 			len(msg.DeviceNo), msg.EventId, msg.NextAt, err)
@@ -284,12 +293,12 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 	}
 	if !pendingMatches(list, msg.EventId, msg.NextAt) {
 		reason, redisNextAt := classifyStalePending(list, msg.EventId, msg.NextAt)
-		glog.Warningf(ctx, "[predict-imminent] skip reason=%s deviceNoLen=%d eventId=%d fireNextAt=%d redisNextAt=%d pendingCount=%d",
-			reason, len(msg.DeviceNo), msg.EventId, msg.NextAt, redisNextAt, len(list))
+		glog.Warningf(ctx, "[predict-imminent] skip reason=%s rail=%s deviceNoLen=%d eventId=%d fireNextAt=%d redisNextAt=%d pendingCount=%d",
+			reason, rail, len(msg.DeviceNo), msg.EventId, msg.NextAt, redisNextAt, len(list))
 		return nil
 	}
 
-	// 进行中闸：end_time=0（根展开叶子）；须在 lead 对齐去重占位之前，命中/失败均不写 dedup。
+	// 进行中闸与 30 分钟历史闸按宝宝事实，两轨共用；须在按 wx 去重占位之前。
 	if open, openErr := predictImminentOpenHistoryExists(ctx, msg.DeviceNo, msg.EventId); openErr != nil {
 		glog.Warningf(ctx, "[predict-imminent] skip reason=in_progress_check_err deviceNoLen=%d eventId=%d err=%v (dedup not occupied)",
 			len(msg.DeviceNo), msg.EventId, openErr)
@@ -299,30 +308,8 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 			len(msg.DeviceNo), msg.EventId, msg.NextAt)
 		return nil
 	}
-
-	// leadSeconds 对齐去重：进入发送前占位，防止多实例/重投双推（TTL 跟 VOICE_PREDICT_IMMINENT_LEAD_SECONDS）。
-	dedupKey, err := cachekit.PredictImminentPushedKey(msg.DeviceNo, msg.EventId)
-	if err != nil {
-		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_key_err deviceNoLen=%d eventId=%d err=%v",
-			len(msg.DeviceNo), msg.EventId, err)
-		return nil
-	}
-	ok, nxErr := predictImminentCache.SetNXEX(ctx, dedupKey, "1", predictImminentPushDedupTTL())
-	if nxErr != nil {
-		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_setnx_err deviceNoLen=%d eventId=%d err=%v",
-			len(msg.DeviceNo), msg.EventId, nxErr)
-		return nil
-	}
-	if !ok {
-		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_hit deviceNoLen=%d eventId=%d nextAt=%d",
-			len(msg.DeviceNo), msg.EventId, msg.NextAt)
-		return nil
-	}
-
-	// 30 分钟历史闸：根事件展开叶子后 filter。
 	if recent, histErr := predictImminentHistoryExists(ctx, msg.DeviceNo, msg.EventId); histErr != nil {
-		// 历史不可达时不推，避免误扰；去重键已占，leadSeconds 窗口内不会再推。
-		glog.Warningf(ctx, "[predict-imminent] skip reason=history_check_err deviceNoLen=%d eventId=%d err=%v (dedup occupied)",
+		glog.Warningf(ctx, "[predict-imminent] skip reason=history_check_err deviceNoLen=%d eventId=%d err=%v",
 			len(msg.DeviceNo), msg.EventId, histErr)
 		return nil
 	} else if recent {
@@ -342,14 +329,12 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 			len(msg.DeviceNo), msg.EventId, msg.NextAt)
 		return nil
 	}
-	// 事件名取客户端 pending title（父事件展示名）；空则不推，避免尴尬占位文案。
 	title := strings.TrimSpace(msg.Title)
 	if title == "" {
 		glog.Warningf(ctx, "[predict-imminent] skip reason=empty_title deviceNoLen=%d eventId=%d nextAt=%d",
 			len(msg.DeviceNo), msg.EventId, msg.NextAt)
 		return nil
 	}
-	// 昵称经 device 画像；空或失败回落「宝宝」。
 	nick := "宝宝"
 	if profile, profErr := DeviceProfile().GetProfile(ctx, msg.DeviceNo); profErr != nil {
 		glog.Warningf(ctx, "[predict-imminent] profile_err deviceNoLen=%d eventId=%d err=%v (fallback nick=宝宝)",
@@ -357,7 +342,6 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 	} else if n := strings.TrimSpace(profile.BabyName); n != "" {
 		nick = n
 	}
-	// 普通通知：基句 + 可选预计后缀；统一 LA 由 history Refresh 投影（不再 Imminent end+start）。
 	laTitle := nick + "要" + title + "了"
 	alert := laTitle
 	if suffix := buildPredictImminentExpectSuffix(msg); suffix != "" {
@@ -368,22 +352,104 @@ func handlePredictImminentFire(ctx context.Context, body []byte) error {
 		"deviceNo": msg.DeviceNo,
 		"eventId":  strconv.FormatInt(msg.EventId, 10),
 		"nextAt":   strconv.FormatInt(msg.NextAt, 10),
+		"rail":     rail,
 	}
-	glog.Infof(ctx, "[predict-imminent] push_attempt deviceNoLen=%d eventId=%d nextAt=%d wxCount=%d alertLen=%d expectKind=%s la=%v",
-		len(msg.DeviceNo), msg.EventId, msg.NextAt, len(wxIDs), len(alert), strings.TrimSpace(msg.ExpectKind), predictLiveActivityEnabled())
-	// 设备级统一 LA Refresh 一次（与普通推送同拍）；失败不阻断可见推送。
+	glog.Infof(ctx, "[predict-imminent] push_attempt rail=%s deviceNoLen=%d eventId=%d nextAt=%d wxCount=%d alertLen=%d expectKind=%s la=%v",
+		rail, len(msg.DeviceNo), msg.EventId, msg.NextAt, len(wxIDs), len(alert), strings.TrimSpace(msg.ExpectKind), predictLiveActivityEnabled())
 	refreshUnifiedLiveActivity(ctx, msg.DeviceNo)
 	for _, wxID := range wxIDs {
-		// 用户级 1/min：未过闸 Ack 跳过可见推送，不 requeue。
-		if !tryOccupyImminentRateLimit(ctx, wxID) {
-			glog.Warningf(ctx, "[predict-imminent] skip reason=rate_limit_1min wxId=%d eventId=%d", wxID, msg.EventId)
+		effective, expired := ResolveEffectivePredictRail(ctx, wxID)
+		if expired {
+			catchUpImminentForWx(ctx, msg.DeviceNo, wxID, PredictRailBasic)
+		}
+		if effective != rail {
 			continue
 		}
-		if pushErr := pushclient.PushByBizType(ctx, wxID, pushclient.BizPredictImminent, alert, 0, false, data); pushErr != nil {
-			glog.Warningf(ctx, "[predict-imminent] push_failed wxId=%d eventId=%d err=%v", wxID, msg.EventId, pushErr)
-		}
+		sendImminentToWx(ctx, wxID, rail, msg.EventId, alert, data)
 	}
 	return nil
+}
+
+func sendImminentToWx(ctx context.Context, wxID int64, rail string, eventID int64, alert string, data map[string]string) {
+	dedupKey, err := cachekit.PredictImminentPushedRailKey(wxID, rail, eventID)
+	if err != nil {
+		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_key_err wxId=%d err=%v", wxID, err)
+		return
+	}
+	ok, nxErr := predictImminentCache.SetNXEX(ctx, dedupKey, "1", predictImminentPushDedupTTL())
+	if nxErr != nil {
+		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_setnx_err wxId=%d err=%v", wxID, nxErr)
+		return
+	}
+	if !ok {
+		glog.Warningf(ctx, "[predict-imminent] skip reason=dedup_hit wxId=%d rail=%s eventId=%d", wxID, rail, eventID)
+		return
+	}
+	if !tryOccupyImminentRateLimitRail(ctx, wxID, rail) {
+		glog.Warningf(ctx, "[predict-imminent] skip reason=rate_limit_1min wxId=%d rail=%s eventId=%d", wxID, rail, eventID)
+		return
+	}
+	if pushErr := pushclient.PushByBizType(ctx, wxID, pushclient.BizPredictImminent, alert, 0, false, data); pushErr != nil {
+		glog.Warningf(ctx, "[predict-imminent] push_failed wxId=%d eventId=%d err=%v", wxID, eventID, pushErr)
+	}
+}
+
+// catchUpImminentForWx 切换/到期后只对该 wx 补发新轨已进窗项。
+func catchUpImminentForWx(ctx context.Context, deviceNo string, wxID int64, rail string) {
+	rail = normalizePredictRail(rail)
+	var list []PredictImminentPendingItem
+	var err error
+	if rail == PredictRailPro {
+		list, err = LoadPredictProImminentPending(ctx, deviceNo)
+	} else {
+		list, err = LoadPredictImminentPending(ctx, deviceNo)
+	}
+	if err != nil || len(list) == 0 {
+		return
+	}
+	now := time.Now().Unix()
+	lead := predictImminentLeadSeconds()
+	nick := "宝宝"
+	if profile, profErr := DeviceProfile().GetProfile(ctx, deviceNo); profErr == nil {
+		if n := strings.TrimSpace(profile.BabyName); n != "" {
+			nick = n
+		}
+	}
+	for _, it := range list {
+		if it.EventId <= 0 || it.NextAt <= 0 {
+			continue
+		}
+		if it.NextAt-lead > now {
+			continue
+		}
+		if open, openErr := predictImminentOpenHistoryExists(ctx, deviceNo, it.EventId); openErr != nil || open {
+			continue
+		}
+		if recent, histErr := predictImminentHistoryExists(ctx, deviceNo, it.EventId); histErr != nil || recent {
+			continue
+		}
+		title := strings.TrimSpace(it.Title)
+		if title == "" {
+			continue
+		}
+		msg := predictImminentFirePayload{
+			DeviceNo: deviceNo, EventId: it.EventId, NextAt: it.NextAt, Title: title,
+			ExpectKind: it.ExpectKind, ExpectDurationSec: it.ExpectDurationSec,
+			ExpectAmount: it.ExpectAmount, ExpectUnit: it.ExpectUnit, Rail: rail,
+		}
+		alert := nick + "要" + title + "了"
+		if suffix := buildPredictImminentExpectSuffix(msg); suffix != "" {
+			alert += suffix
+		}
+		data := map[string]string{
+			"bizType":  pushclient.BizPredictImminent,
+			"deviceNo": deviceNo,
+			"eventId":  strconv.FormatInt(it.EventId, 10),
+			"nextAt":   strconv.FormatInt(it.NextAt, 10),
+			"rail":     rail,
+		}
+		sendImminentToWx(ctx, wxID, rail, it.EventId, alert, data)
+	}
 }
 
 // predictImminentHistoryExists 近 30 分钟是否已有同类 history（根则含后代叶子）。

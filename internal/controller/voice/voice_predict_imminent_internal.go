@@ -27,7 +27,7 @@ func (c *VoicePredictImminentInternalCtrl) Get(ctx context.Context, req *v1.Voic
 	if deviceNo == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
-	list, err := voice.LoadPredictImminentPending(ctx, deviceNo)
+	list, err := voice.LoadPredictImminentPendingForWx(ctx, deviceNo, req.WxId)
 	if err != nil {
 		return nil, err
 	}

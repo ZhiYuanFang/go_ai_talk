@@ -29,6 +29,32 @@ type HistoryInternalFeedingDayStatsRes struct {
 // HistoryInternalCtrl history 内部契约（须共享密钥）。
 type HistoryInternalCtrl struct{}
 
+// HistoryInternalNonAppointmentCountReq GET 内部非预约历史条数（供 cash Pro 开通 30 条门槛）。
+type HistoryInternalNonAppointmentCountReq struct {
+	g.Meta   `path:"/history/internal/api/non-appointment-count" method:"get" tags:"history-internal" summary:"内部：设备非预约历史条数"`
+	DeviceNo string `json:"deviceNo" in:"query" v:"required"`
+}
+
+// HistoryInternalNonAppointmentCountRes 非预约条数。
+type HistoryInternalNonAppointmentCountRes struct {
+	DeviceNo string `json:"deviceNo"`
+	Count    int    `json:"count"`
+}
+
+// NonAppointmentCount GET /history/internal/api/non-appointment-count
+func (c *HistoryInternalCtrl) NonAppointmentCount(ctx context.Context, req *HistoryInternalNonAppointmentCountReq) (*HistoryInternalNonAppointmentCountRes, error) {
+	r := ghttp.RequestFromCtx(ctx)
+	if r == nil || !httpmeta.ValidateInternalSecret(httpmeta.InternalSecretFromRequest(r)) {
+		return nil, gerror.NewCode(gcode.CodeNotAuthorized, "内部接口未授权")
+	}
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	n, err := history.CountNonAppointmentHistory(ctx, deviceNo)
+	if err != nil {
+		return nil, err
+	}
+	return &HistoryInternalNonAppointmentCountRes{DeviceNo: deviceNo, Count: n}, nil
+}
+
 // FeedingDayStats GET /history/internal/api/feeding-day-stats
 func (c *HistoryInternalCtrl) FeedingDayStats(ctx context.Context, req *HistoryInternalFeedingDayStatsReq) (*HistoryInternalFeedingDayStatsRes, error) {
 	r := ghttp.RequestFromCtx(ctx)

@@ -94,8 +94,41 @@ func PredictActiveEtaSyncLockKey(deviceNo string) (string, error) {
 }
 
 // PredictImminentRateLimitKey 用户级 Imminent 扇出 1/min 闸（先到占坑）；identifier=wxId；TTL 由业务 SetNXEX 传入（通常 60s）。
+// 基础轨沿用本键；Pro 轨见 PredictImminentRateLimitRailKey。
 func PredictImminentRateLimitKey(wxID int64) (string, error) {
 	return Key(DomainVoice, "predict", "imminentrate", strconv.FormatInt(wxID, 10))
+}
+
+// PredictProImminentPendingKey Pro 轨 imminent 全量列表；identifier=deviceNo。仅 Go 权威写入。
+func PredictProImminentPendingKey(deviceNo string) (string, error) {
+	return Key(DomainVoice, "predict", "propending", strings.TrimSpace(deviceNo))
+}
+
+// PredictProActiveEtaKey Pro 轨进行中 ETA；identifier=deviceNo。仅 Go 权威写入。
+func PredictProActiveEtaKey(deviceNo string) (string, error) {
+	return Key(DomainVoice, "predict", "proactiveeta", strings.TrimSpace(deviceNo))
+}
+
+// PredictProAlertsKey Pro 轨结构化告警 JSON；identifier=deviceNo。
+func PredictProAlertsKey(deviceNo string) (string, error) {
+	return Key(DomainVoice, "predict", "proalerts", strings.TrimSpace(deviceNo))
+}
+
+// PredictRailChoiceKey 某 wx 当前预测轨选用 basic|pro；identifier=wxId。无记录默认 basic。
+func PredictRailChoiceKey(wxID int64) (string, error) {
+	return Key(DomainVoice, "predict", "rail", strconv.FormatInt(wxID, 10))
+}
+
+// PredictImminentPushedRailKey 按 (wxId, rail, eventId) 去重；TTL 由业务按 leadSeconds 传入。
+func PredictImminentPushedRailKey(wxID int64, rail string, eventID int64) (string, error) {
+	id := fmt.Sprintf("%d:%s:%d", wxID, strings.TrimSpace(rail), eventID)
+	return Key(DomainVoice, "predict", "pushedrail", id)
+}
+
+// PredictImminentRateLimitRailKey 按 (wxId, rail) 的 1 分钟闸。
+func PredictImminentRateLimitRailKey(wxID int64, rail string) (string, error) {
+	id := fmt.Sprintf("%d:%s", wxID, strings.TrimSpace(rail))
+	return Key(DomainVoice, "predict", "imminentraterail", id)
 }
 
 // PredictImminentActivitySlotKey 每用户 Imminent Live Activity 单槽跟踪（存 activityId）；identifier=wxId；无固定 TTL，靠 end/清场删除。

@@ -40,6 +40,7 @@ func NewPythonAIClient(baseURL string) *PythonAIClient {
 type AnalyzeIntentRequest struct {
 	Text           string `json:"text"`                      // 用户输入的自然语言文本
 	DeviceNo       string `json:"device_no"`                 // 设备编号
+	WxID           int64  `json:"wx_id,omitempty"`            // 可选；有正值时 talk 预测问答传给 Go 内部 GET 选轨
 	ConversationID string `json:"conversation_id,omitempty"` // 可选；有本地澄清 pending 时带回以续聊
 	// 故意不传 model：选模由 Python 定死（retire-non-predict-ai-surface）。
 }

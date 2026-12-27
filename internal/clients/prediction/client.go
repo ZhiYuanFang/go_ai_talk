@@ -1,0 +1,146 @@
+// Package prediction 出站调用 python-prediction 内部训推。本包不写 Redis。
+package prediction
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"hello/internal/platform/httpmeta"
+
+	"github.com/gogf/gf/v2/errors/gcode"
+	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/os/glog"
+)
+
+// EventPredict 推理事件项，字段对齐基础 pending。
+type EventPredict struct {
+	EventId           int64   `json:"eventId"`
+	NextAt            int64   `json:"nextAt"`
+	Title             string  `json:"title,omitempty"`
+	ParentEventName   string  `json:"parentEventName,omitempty"`
+	ExpectKind        string  `json:"expectKind,omitempty"`
+	ExpectDurationSec int64   `json:"expectDurationSec,omitempty"`
+	ExpectAmount      float64 `json:"expectAmount,omitempty"`
+	ExpectUnit        string  `json:"expectUnit,omitempty"`
+}
+
+// ActiveEtaPredict 推理给出的进行中 ETA，字段对齐基础 active-eta。
+type ActiveEtaPredict struct {
+	RootEventId int64  `json:"rootEventId"`
+	LeafEventId int64  `json:"leafEventId"`
+	HistoryId   string `json:"historyId,omitempty"`
+	Title       string `json:"title,omitempty"`
+	StartAt     int64  `json:"startAt"`
+	ExpectEndAt int64  `json:"expectEndAt"`
+}
+
+// Alert 结构化节律告警。
+type Alert struct {
+	Level   int    `json:"level"`
+	EventId int64  `json:"eventId"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// InferResult 推理响应。
+type InferResult struct {
+	Ready          bool               `json:"ready"`
+	Reason         string             `json:"reason"`
+	SampleCount    int                `json:"sampleCount"`
+	Events         []EventPredict     `json:"events"`
+	Alerts         []Alert            `json:"alerts"`
+	ActiveEtas     []ActiveEtaPredict `json:"activeEtas"`
+	RetrainStarted bool               `json:"retrainStarted"`
+}
+
+// TrainResult 训练响应。
+type TrainResult struct {
+	Ready       bool   `json:"ready"`
+	Trained     bool   `json:"trained"`
+	Reason      string `json:"reason"`
+	SampleCount int    `json:"sampleCount"`
+}
+
+func predictionBase() (string, string, error) {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("PYTHON_PREDICTION_URL")), "/")
+	if base == "" {
+		return "", "", gerror.NewCode(gcode.CodeInternalError, "未配置 PYTHON_PREDICTION_URL")
+	}
+	secret := strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
+	if secret == "" {
+		return "", "", gerror.NewCode(gcode.CodeInternalError, "未配置 DEVICE_GATEWAY_INTERNAL_SECRET")
+	}
+	return base, secret, nil
+}
+
+func postJSON(ctx context.Context, path string, payload interface{}, timeout time.Duration) ([]byte, error) {
+	base, secret, err := predictionBase()
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(httpmeta.HeaderDeviceGatewayInternalSecret, secret)
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		glog.Warningf(ctx, "[clients/prediction] %s 调用失败 err=%v", path, err)
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction 调用失败")
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		glog.Warningf(ctx, "[clients/prediction] %s HTTP=%d body=%s", path, resp.StatusCode, string(body))
+		return nil, gerror.NewCode(gcode.CodeInternalError, fmt.Sprintf("prediction HTTP %d", resp.StatusCode))
+	}
+	return body, nil
+}
+
+// Train 按宝宝首训/训练。
+func Train(ctx context.Context, deviceNo string) (*TrainResult, error) {
+	body, err := postJSON(ctx, "/v1/internal/train", map[string]string{"deviceNo": strings.TrimSpace(deviceNo)}, 30*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var out TrainResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction train 解析失败")
+	}
+	return &out, nil
+}
+
+// Infer 按各预测桶当时最近至多 30 条非预约推理。createdNonAppointment 仅新建非预约时为 true。
+func Infer(ctx context.Context, deviceNo string, createdNonAppointment bool) (*InferResult, error) {
+	body, err := postJSON(ctx, "/v1/internal/infer", map[string]interface{}{
+		"deviceNo":              strings.TrimSpace(deviceNo),
+		"createdNonAppointment": createdNonAppointment,
+	}, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var out InferResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction infer 解析失败")
+	}
+	if out.Events == nil {
+		out.Events = []EventPredict{}
+	}
+	if out.Alerts == nil {
+		out.Alerts = []Alert{}
+	}
+	if out.ActiveEtas == nil {
+		out.ActiveEtas = []ActiveEtaPredict{}
+	}
+	return &out, nil
+}

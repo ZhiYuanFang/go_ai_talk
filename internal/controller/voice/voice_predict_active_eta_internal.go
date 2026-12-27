@@ -26,7 +26,7 @@ func (c *VoicePredictActiveEtaInternalCtrl) Get(ctx context.Context, req *v1.Voi
 	if deviceNo == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
-	list, err := voice.LoadPredictActiveEta(ctx, deviceNo)
+	list, err := voice.LoadPredictActiveEtaForWx(ctx, deviceNo, req.WxId)
 	if err != nil {
 		return nil, err
 	}

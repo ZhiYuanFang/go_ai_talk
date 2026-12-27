@@ -1,0 +1,65 @@
+package v1
+
+import "github.com/gogf/gf/v2/frame/g"
+
+// DevicePredictRailPutReq 已登录声明当前预测轨选用。
+type DevicePredictRailPutReq struct {
+	g.Meta   `path:"/device/api/predict/rail" method:"put" tags:"device" summary:"声明预测轨选用（basic|pro）"`
+	DeviceNo string `json:"deviceNo" v:"required" dc:"宝宝设备号"`
+	Rail     string `json:"rail" v:"required" dc:"basic 或 pro"`
+}
+
+// DevicePredictRailPutRes 选用结果。
+type DevicePredictRailPutRes struct {
+	Rail string `json:"rail" dc:"已持久化的选用"`
+}
+
+// DevicePredictProSnapshotGetReq 已登录读取 Pro 快照。
+type DevicePredictProSnapshotGetReq struct {
+	g.Meta   `path:"/device/api/predict/pro/snapshot" method:"get" tags:"device" summary:"读取 Pro 预测快照与告警"`
+	DeviceNo string `json:"deviceNo" in:"query" v:"required"`
+}
+
+// DevicePredictProSnapshotGetRes Pro 快照。
+type DevicePredictProSnapshotGetRes struct {
+	Events     []PredictImminentPendingEventItem `json:"events"`
+	Alerts     []PredictProAlertItem             `json:"alerts"`
+	ActiveEtas []PredictActiveEtaItem            `json:"activeEtas"`
+}
+
+// PredictProAlertItem 结构化告警。
+type PredictProAlertItem struct {
+	Level   int    `json:"level"`
+	EventId int64  `json:"eventId"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// VoiceInternalPredictProRecomputeReq CUD 后 Pro 重算。
+type VoiceInternalPredictProRecomputeReq struct {
+	g.Meta                `path:"/voice/internal/api/predict/pro/recompute" method:"post" tags:"voice" summary:"内部-Pro 预测重算"`
+	DeviceNo              string `json:"deviceNo" v:"required"`
+	CreatedNonAppointment bool   `json:"createdNonAppointment"`
+}
+
+// VoiceInternalPredictProRecomputeRes 空。
+type VoiceInternalPredictProRecomputeRes struct{}
+
+// VoiceInternalPredictProEnsureReq 开通后首训。
+type VoiceInternalPredictProEnsureReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/ensure" method:"post" tags:"voice" summary:"内部-Pro 模型确保"`
+	DeviceNo string `json:"deviceNo" v:"required"`
+}
+
+// VoiceInternalPredictProEnsureRes 空。
+type VoiceInternalPredictProEnsureRes struct{}
+
+// VoiceInternalPredictProExpiryRollbackReq 到期回基础后投影与补发。
+type VoiceInternalPredictProExpiryRollbackReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/expiry-rollback" method:"post" tags:"voice" summary:"内部-Pro 到期回基础"`
+	WxId     int64  `json:"wxId" v:"required"`
+	DeviceNo string `json:"deviceNo"`
+}
+
+// VoiceInternalPredictProExpiryRollbackRes 空。
+type VoiceInternalPredictProExpiryRollbackRes struct{}

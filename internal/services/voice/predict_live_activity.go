@@ -25,15 +25,22 @@ func predictLiveActivityEnabled() bool {
 }
 
 // tryOccupyImminentRateLimit 用户级 1/min 先到占坑；未过闸返回 false（用于普通可见推送）。
+// 保留旧签名给未分轨调用方；实际按基础轨闸。
 func tryOccupyImminentRateLimit(ctx context.Context, wxID int64) bool {
-	key, err := cachekit.PredictImminentRateLimitKey(wxID)
+	return tryOccupyImminentRateLimitRail(ctx, wxID, PredictRailBasic)
+}
+
+// tryOccupyImminentRateLimitRail 按 (wxId, rail) 的 1/min 闸；基础刚推过不得挡住 Pro 补发。
+func tryOccupyImminentRateLimitRail(ctx context.Context, wxID int64, rail string) bool {
+	rail = normalizePredictRail(rail)
+	key, err := cachekit.PredictImminentRateLimitRailKey(wxID, rail)
 	if err != nil {
-		glog.Warningf(ctx, "[predict-la] rate_key_err wxId=%d err=%v", wxID, err)
+		glog.Warningf(ctx, "[predict-la] rate_key_err wxId=%d rail=%s err=%v", wxID, rail, err)
 		return false
 	}
 	ok, nxErr := predictImminentCache.SetNXEX(ctx, key, "1", predictImminentRateLimitTTL)
 	if nxErr != nil {
-		glog.Warningf(ctx, "[predict-la] rate_setnx_err wxId=%d err=%v", wxID, nxErr)
+		glog.Warningf(ctx, "[predict-la] rate_setnx_err wxId=%d rail=%s err=%v", wxID, rail, nxErr)
 		return false
 	}
 	return ok

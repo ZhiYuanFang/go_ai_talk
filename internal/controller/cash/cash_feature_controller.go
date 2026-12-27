@@ -101,6 +101,19 @@ func (c *CashFeatureController) InternalFeatureTrialClaim(ctx context.Context, r
 	return &v1.CashInternalFeatureTrialClaimRes{}, nil
 }
 
+// InternalFeatureEntitlement GET /cash/internal/api/feature/entitlement
+func (c *CashFeatureController) InternalFeatureEntitlement(ctx context.Context, req *v1.CashInternalFeatureEntitlementReq) (*v1.CashInternalFeatureEntitlementRes, error) {
+	r := ghttp.RequestFromCtx(ctx)
+	if !cash.ValidateInternalSecret(cash.InternalSecretFromRequest(r)) {
+		return nil, gerror.NewCode(gcode.CodeNotAuthorized, "内部接口未授权")
+	}
+	active, exp, err := cash.HasActiveUserFeatureEntitlement(ctx, req.WxId, req.FeatureId)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CashInternalFeatureEntitlementRes{Active: active, ExpiresAt: exp}, nil
+}
+
 // InternalMigrateDeviceNo POST /cash/internal/api/device-no/migrate
 // 宝宝号改名：迁移对机权益与次数；须内部密钥。dryRun 仅探测表可读。
 func (c *CashFeatureController) InternalMigrateDeviceNo(ctx context.Context, req *v1.CashInternalMigrateDeviceNoReq) (*v1.CashInternalMigrateDeviceNoRes, error) {

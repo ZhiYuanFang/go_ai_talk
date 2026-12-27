@@ -7,9 +7,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"hello/internal/platform/httpmeta"
+
+	"github.com/gogf/gf/v2/os/glog"
 	"github.com/gorilla/websocket"
 )
 
@@ -44,12 +48,16 @@ func resolveVoiceChatWSURL() (string, error) {
 }
 
 // ChatViaVoiceWS 经 /voice/chat/ws 文入文出完成一轮喂养对话，返回 answer 文本。
+// 业务说明：直连 voice-service；握手带绑定 wx 的内部头；start 不含 wxId。
 // start 仍携带音频占位字段（与协议约定一致，不放宽校验）。
-func ChatViaVoiceWS(ctx context.Context, deviceNo, transcript string) (string, error) {
+func ChatViaVoiceWS(ctx context.Context, deviceNo string, wxId int64, transcript string) (string, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	transcript = strings.TrimSpace(transcript)
 	if deviceNo == "" {
 		return "", fmt.Errorf("deviceNo 不能为空")
+	}
+	if wxId <= 0 {
+		return "", fmt.Errorf("wxId 不能为空")
 	}
 	if transcript == "" {
 		return "", fmt.Errorf("transcript 不能为空")
@@ -58,8 +66,11 @@ func ChatViaVoiceWS(ctx context.Context, deviceNo, transcript string) (string, e
 	if err != nil {
 		return "", err
 	}
+	headers := http.Header{}
+	headers.Set(httpmeta.HeaderInternalWxId, strconv.FormatInt(wxId, 10))
+	glog.Infof(ctx, "[mcp-bridge] chat WS handshake deviceNo=%s wxId=%d", deviceNo, wxId)
 	dialer := websocket.Dialer{HandshakeTimeout: 15 * time.Second}
-	conn, _, err := dialer.DialContext(ctx, wsURL, http.Header{})
+	conn, _, err := dialer.DialContext(ctx, wsURL, headers)
 	if err != nil {
 		return "", fmt.Errorf("连接 voice chat WS 失败: %w", err)
 	}

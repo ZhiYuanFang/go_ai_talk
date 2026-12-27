@@ -1,9 +1,9 @@
 package cash
 
 import (
-	historyclient "hello/internal/clients/history"
 	"context"
 	"encoding/json"
+	historyclient "hello/internal/clients/history"
 	"strings"
 	"time"
 
@@ -189,6 +189,16 @@ func GetFeedingEligibilityByScene(ctx context.Context, deviceNo, sceneKey string
 		pendingMsg = "继续累计有效喂养日以开通预测 Pro"
 	}
 	out := SynthesizeFeedingEligibility(scene, stats.Days, qualifiedMsg, pendingMsg)
+	if sceneKey == SceneKeyPredictProEntry && out.Qualified {
+		n, cErr := historyclient.FetchNonAppointmentCount(ctx, deviceNo)
+		if cErr != nil {
+			return nil, cErr
+		}
+		if n < 30 {
+			out.Qualified = false
+			out.Message = "非预约历史合计不足 30 条，暂不可开通预测 Pro"
+		}
+	}
 	if b, mErr := json.Marshal(out); mErr == nil {
 		_ = c.SetEX(ctx, cacheKey, string(b), 36*time.Hour)
 	}

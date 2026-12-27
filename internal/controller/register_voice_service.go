@@ -35,6 +35,7 @@ func RegisterVoiceServiceHTTP(s *ghttp.Server) {
 		// 预测临近 / 进行中 ETA：宿主 voice（care-alert / growth-trajectory / clinic 已退役）。
 		group.Bind(&voicectrl.DevicePredictImminentController{})
 		group.Bind(&voicectrl.DevicePredictActiveEtaController{})
+		group.Bind(&voicectrl.DevicePredictRailController{})
 	})
 	s.Group("/", func(group *ghttp.RouterGroup) {
 		group.Middleware(devicectrl.InternalSecretMiddleware)
@@ -42,5 +43,6 @@ func RegisterVoiceServiceHTTP(s *ghttp.Server) {
 		group.Bind(voicectrl.NewVoicePredictActiveEtaInternalCtrl())
 		// 预测临近待办内部读：供 Python intent next 通道；同组密钥中间件。
 		group.Bind(voicectrl.NewVoicePredictImminentInternalCtrl())
+		group.Bind(voicectrl.NewVoicePredictProInternalCtrl())
 	})
 }

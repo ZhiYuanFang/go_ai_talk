@@ -36,6 +36,7 @@ type DevicePredictImminentPendingPutRes struct {
 type VoiceInternalPredictImminentPendingGetReq struct {
 	g.Meta   `path:"/voice/internal/api/predict/imminent/pending" method:"get" tags:"voice" summary:"内部-预测临近待办列表"`
 	DeviceNo string `json:"deviceNo" in:"query" v:"required" dc:"宝宝设备号"`
+	WxId     int64  `json:"wxId" in:"query" dc:"可选；有正值时按该 wx 已存选用选轨"`
 }
 
 // VoiceInternalPredictImminentPendingGetRes 内部读响应；字段与 App PUT events 条目对齐。

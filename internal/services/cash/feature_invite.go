@@ -310,6 +310,9 @@ func RedeemInviteCode(ctx context.Context, redeemerWxID int64, deviceNo, code, f
 	if err != nil {
 		return err
 	}
+	if featureID == FeatureIDPredictCapabilityPro {
+		ensurePredictProModelAfterUnlock(ctx, deviceNo)
+	}
 	// 获客原力：兑码成功后尽力加分，失败不回滚开通。
 	if ownerWxID > 0 {
 		if ferr := ucgclient.NotifyUcgInviteAcquisition(ctx, ownerWxID, code); ferr != nil {

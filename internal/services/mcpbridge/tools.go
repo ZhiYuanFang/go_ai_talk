@@ -50,9 +50,9 @@ func chatToolInputSchema() map[string]any {
 
 // ChatHandler 封装 chat 工具的执行逻辑。
 type ChatHandler struct {
-	deviceNo             string
-	wxId                 int64
-	onEntitlementDenied  func() // 明确未开通时懒停桥
+	deviceNo            string
+	wxId                int64
+	onEntitlementDenied func() // 明确未开通时懒停桥
 }
 
 // NewChatHandler 构造 chat 工具 handler。
@@ -89,7 +89,7 @@ func (h *ChatHandler) Handle(ctx context.Context, arguments map[string]any) *Too
 	if raw, ok := arguments["xzDeviceNo"]; ok && raw != nil {
 		glog.Infof(ctx, "[mcp-bridge] tools/call xzDeviceNo=%v boundDeviceNo=%s", raw, h.deviceNo)
 	}
-	reply, err := ChatViaVoiceWS(ctx, h.deviceNo, transcript)
+	reply, err := ChatViaVoiceWS(ctx, h.deviceNo, h.wxId, transcript)
 	if err != nil {
 		wsURL := os.Getenv("VOICE_CHAT_WS_URL")
 		if strings.TrimSpace(wsURL) == "" {

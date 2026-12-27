@@ -155,6 +155,7 @@ func (s *VoiceService) callDeepSeekUnifiedIntent(ctx context.Context, deviceNo, 
 	req := &AnalyzeIntentRequest{
 		Text:           transcript,
 		DeviceNo:       deviceNo,
+		WxID:           VoiceWxIDFromCtx(ctx),
 		ConversationID: pendingConversationID(deviceNo),
 	}
 	pythonResp, pythonErr := pythonClient.AnalyzeIntent(ctx, req)
@@ -209,6 +210,7 @@ func (s *VoiceService) callDeepSeekUnifiedIntentStream(ctx context.Context, devi
 	streamRes, streamErr := pythonClient.AnalyzeIntentStream(ctx, &AnalyzeIntentStreamRequest{
 		Text:           transcript,
 		DeviceNo:       deviceNo,
+		WxID:           VoiceWxIDFromCtx(ctx),
 		ConversationID: pendingConversationID(deviceNo),
 	}, streamCb)
 	if streamErr != nil {

@@ -16,6 +16,7 @@ func (s *VoiceService) callDeepSeekHistoryReply(ctx context.Context, deviceNo, t
 	pythonResp, pythonErr := pythonClient.AnalyzeIntent(ctx, &AnalyzeIntentRequest{
 		Text:     transcript,
 		DeviceNo: deviceNo,
+		WxID:     VoiceWxIDFromCtx(ctx),
 	})
 	if pythonErr == nil && pythonResp != nil && pythonResp.Content != "" {
 		reply := strings.TrimSpace(pythonResp.Content)

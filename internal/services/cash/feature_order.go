@@ -335,7 +335,7 @@ func FulfillFeaturePaid(ctx context.Context, orderNo, channel, channelTxnID stri
 	if sErr != nil {
 		return sErr
 	}
-	return ActivateFeature(ctx, ActivateFeatureRequest{
+	if err := ActivateFeature(ctx, ActivateFeatureRequest{
 		FeatureID:    prod.FeatureId,
 		SubjectType:  subjType,
 		SubjectKey:   subjKey,
@@ -345,7 +345,13 @@ func FulfillFeaturePaid(ctx context.Context, orderNo, channel, channelTxnID stri
 		GrantKind:    grantKind,
 		GrantQty:     prod.GrantQuantity,
 		DurationDays: prod.DurationDays,
-	})
+	}); err != nil {
+		return err
+	}
+	if prod.FeatureId == FeatureIDPredictCapabilityPro {
+		ensurePredictProModelAfterUnlock(ctx, order.DeviceNo)
+	}
+	return nil
 }
 
 // DispatchFulfillPaid 按订单号履约功能单（含小智 MCP）；共用支付回调入口。

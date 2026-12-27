@@ -28,6 +28,19 @@ type CashInternalFeatureTrialClaimReq struct {
 // CashInternalFeatureTrialClaimRes 空 data 即可。
 type CashInternalFeatureTrialClaimRes struct{}
 
+// CashInternalFeatureEntitlementReq 内部查询账号功能权益。
+type CashInternalFeatureEntitlementReq struct {
+	g.Meta    `path:"/cash/internal/api/feature/entitlement" method:"get" tags:"cash" summary:"内部-账号功能权益是否有效"`
+	WxId      int64  `json:"wxId" in:"query" v:"required"`
+	FeatureId string `json:"featureId" in:"query" v:"required"`
+}
+
+// CashInternalFeatureEntitlementRes 权益是否有效。
+type CashInternalFeatureEntitlementRes struct {
+	Active    bool  `json:"active"`
+	ExpiresAt int64 `json:"expiresAt"`
+}
+
 // CashInternalMigrateDeviceNoReq 内部：宝宝号改名时迁移对机权益/次数分区键。
 type CashInternalMigrateDeviceNoReq struct {
 	g.Meta      `path:"/cash/internal/api/device-no/migrate" method:"post" tags:"cash" summary:"内部迁移对机权益 device_no"`

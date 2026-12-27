@@ -15,6 +15,7 @@ import (
 
 	deviceclient "hello/internal/clients/device"
 	pushclient "hello/internal/clients/push"
+	voiceclient "hello/internal/clients/voice"
 	"hello/internal/dao"
 	"hello/internal/model/entity"
 	"hello/internal/platform/cachekit"
@@ -64,7 +65,7 @@ type laActiveEtaRow struct {
 	StartAt     int64  `json:"startAt,omitempty"`
 }
 
-// invalidateImminentPending 删除宝宝 imminent pending 权威键（作废旧日程，服务普通推送对账）。
+// invalidateImminentPending 删除宝宝基础与 Pro imminent，并作废 Pro active-eta（作废旧日程）。
 func invalidateImminentPending(ctx context.Context, deviceNo string) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
@@ -73,18 +74,39 @@ func invalidateImminentPending(ctx context.Context, deviceNo string) {
 	pendingKey, keyErr := cachekit.PredictImminentPendingKey(deviceNo)
 	if keyErr != nil {
 		glog.Warningf(ctx, "[history-la] pending_key_err deviceNoLen=%d err=%v", len(deviceNo), keyErr)
+	} else if delErr := historyLACache.Del(ctx, pendingKey); delErr != nil {
+		glog.Warningf(ctx, "[history-la] pending_del_err deviceNoLen=%d err=%v", len(deviceNo), delErr)
+	}
+	proKey, proErr := cachekit.PredictProImminentPendingKey(deviceNo)
+	if proErr != nil {
+		glog.Warningf(ctx, "[history-la] pro_pending_key_err deviceNoLen=%d err=%v", len(deviceNo), proErr)
 		return
 	}
-	if delErr := historyLACache.Del(ctx, pendingKey); delErr != nil {
-		glog.Warningf(ctx, "[history-la] pending_del_err deviceNoLen=%d err=%v", len(deviceNo), delErr)
+	if delErr := historyLACache.Del(ctx, proKey); delErr != nil {
+		glog.Warningf(ctx, "[history-la] pro_pending_del_err deviceNoLen=%d err=%v", len(deviceNo), delErr)
+	}
+	// CUD 后 Pro ETA 也作废；推理失败时保持空，禁止读到过期 Pro 预计结束。
+	proEtaKey, etaErr := cachekit.PredictProActiveEtaKey(deviceNo)
+	if etaErr != nil {
+		glog.Warningf(ctx, "[history-la] pro_eta_key_err deviceNoLen=%d err=%v", len(deviceNo), etaErr)
+		return
+	}
+	if delErr := historyLACache.Del(ctx, proEtaKey); delErr != nil {
+		glog.Warningf(ctx, "[history-la] pro_eta_del_err deviceNoLen=%d err=%v", len(deviceNo), delErr)
 	}
 }
 
-// afterHistoryMutationLiveActivity history CUD 成功后：仅 Del pending（作废旧日程）。
-// 业务：C/U/D 后客户端会重传预测；LA 改由 pending PUT / MQ 到点触发，此处 MUST NOT Refresh。
-// Side Effects: Del Redis pending。
+// afterHistoryMutationLiveActivity history CUD 成功后：立刻作废双轨 imminent，不 Refresh。
+// 有有效 Pro 绑定时由 voice 立即 infer 并在回写成功后 Refresh；此处 MUST NOT 等待重训。
 func afterHistoryMutationLiveActivity(ctx context.Context, deviceNo string) {
+	afterHistoryMutationLiveActivityCreated(ctx, deviceNo, false)
+}
+
+func afterHistoryMutationLiveActivityCreated(ctx context.Context, deviceNo string, createdNonAppointment bool) {
 	invalidateImminentPending(ctx, deviceNo)
+	if err := voiceclient.RecomputePredictPro(ctx, deviceNo, createdNonAppointment); err != nil {
+		glog.Warningf(ctx, "[history-la] pro_recompute_err deviceNoLen=%d err=%v", len(deviceNo), err)
+	}
 }
 
 // ScheduleRefreshBabyLiveActivity 同 deviceNo trailing 300ms 合并后再投影。
@@ -130,7 +152,6 @@ func RefreshBabyLiveActivity(ctx context.Context, deviceNo string) {
 		return
 	}
 
-	items := buildLiveActivityItems(ctx, deviceNo)
 	wxIDs, _, err := deviceclient.RemoteListWxIDsByDeviceNo(ctx, deviceNo)
 	if err != nil {
 		glog.Warningf(ctx, "[history-la] refresh list_wx_err deviceNoLen=%d err=%v", len(deviceNo), err)
@@ -140,16 +161,17 @@ func RefreshBabyLiveActivity(ctx context.Context, deviceNo string) {
 		return
 	}
 
-	cs := map[string]interface{}{"items": items}
-	if len(items) == 0 {
-		cs["phase"] = "cleared"
-	} else {
-		cs["phase"] = "active"
-	}
-
 	for _, wxID := range wxIDs {
 		if wxID <= 0 {
 			continue
+		}
+		rail := historyEffectivePredictRail(ctx, wxID, deviceNo)
+		items := buildLiveActivityItemsForRail(ctx, deviceNo, rail)
+		cs := map[string]interface{}{"items": items}
+		if len(items) == 0 {
+			cs["phase"] = "cleared"
+		} else {
+			cs["phase"] = "active"
 		}
 		if len(items) == 0 {
 			if pushErr := pushclient.FanoutLiveActivity(ctx, pushclient.LiveActivityOp{
@@ -165,8 +187,6 @@ func RefreshBabyLiveActivity(ctx context.Context, deviceNo string) {
 			"activityId": fmt.Sprintf("baby:%d", wxID),
 			"deviceNo":   deviceNo,
 		}
-		// AlertTitle/AlertBody：供 push 解析成 event=start 时写入 aps.alert（真机 start 无 alert 不弹出）；
-		// update/end 由组装层忽略这些字段，保持静默刷新。
 		if pushErr := pushclient.FanoutLiveActivity(ctx, pushclient.LiveActivityOp{
 			WxID:         wxID,
 			Action:       "upsert",
@@ -188,10 +208,14 @@ func RefreshBabyLiveActivity(ctx context.Context, deviceNo string) {
 //  3. 截断：先取至多 liveActivityMaxItems 条 timing，剩余名额填预测；发射顺序仍「预测段+进行中段」；
 //  4. imminent title：投影时拼 `{nick}要{事件}了`（独立于 voice 普通推送；expect 仍走独立字段）。
 func buildLiveActivityItems(ctx context.Context, deviceNo string) []map[string]interface{} {
+	return buildLiveActivityItemsForRail(ctx, deviceNo, "basic")
+}
+
+func buildLiveActivityItemsForRail(ctx context.Context, deviceNo, rail string) []map[string]interface{} {
 	now := time.Now().Unix()
 	leadSec := predictcfg.LeadSeconds()
 
-	pending := loadLAPending(ctx, deviceNo)
+	pending := loadLAPendingForRail(ctx, deviceNo, rail)
 	// 仅保留进窗预测；远点仍可留在 Redis 供 MQ，不进锁屏。
 	inWindow := make([]laPendingItem, 0, len(pending))
 	for _, p := range pending {
@@ -211,7 +235,7 @@ func buildLiveActivityItems(ctx context.Context, deviceNo string) []map[string]i
 	sort.SliceStable(openRows, func(i, j int) bool {
 		return openRows[i].StartTime > openRows[j].StartTime
 	})
-	etaByHistory := loadActiveEtaExpectMap(ctx, deviceNo)
+	etaByHistory := loadActiveEtaExpectMapForRail(ctx, deviceNo, rail)
 
 	// 进行中优先占位，再把剩余槽位给最近预测。
 	takeT := len(openRows)
@@ -326,7 +350,17 @@ func composeImminentLiveActivityTitle(nick, eventName string) string {
 }
 
 func loadLAPending(ctx context.Context, deviceNo string) []laPendingItem {
-	key, err := cachekit.PredictImminentPendingKey(deviceNo)
+	return loadLAPendingForRail(ctx, deviceNo, "basic")
+}
+
+func loadLAPendingForRail(ctx context.Context, deviceNo, rail string) []laPendingItem {
+	var key string
+	var err error
+	if strings.TrimSpace(rail) == "pro" {
+		key, err = cachekit.PredictProImminentPendingKey(deviceNo)
+	} else {
+		key, err = cachekit.PredictImminentPendingKey(deviceNo)
+	}
 	if err != nil {
 		return nil
 	}
@@ -366,7 +400,17 @@ func listOpenHistories(ctx context.Context, deviceNo string) []entity.History {
 }
 
 func loadActiveEtaExpectMap(ctx context.Context, deviceNo string) map[int64]int64 {
-	key, err := cachekit.PredictActiveEtaKey(deviceNo)
+	return loadActiveEtaExpectMapForRail(ctx, deviceNo, "basic")
+}
+
+func loadActiveEtaExpectMapForRail(ctx context.Context, deviceNo, rail string) map[int64]int64 {
+	var key string
+	var err error
+	if strings.TrimSpace(rail) == "pro" {
+		key, err = cachekit.PredictProActiveEtaKey(deviceNo)
+	} else {
+		key, err = cachekit.PredictActiveEtaKey(deviceNo)
+	}
 	if err != nil {
 		return nil
 	}

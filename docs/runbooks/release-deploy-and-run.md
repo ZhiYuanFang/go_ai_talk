@@ -1374,7 +1374,7 @@ docker network create go-ai-talk-test-net 2>/dev/null || true
 |------|------|------|
 | `DEVICE_SERVICE_URL` | 是 | 拉全量绑定 |
 | `DEVICE_GATEWAY_INTERNAL_SECRET` | 是 | 内部鉴权（与 device 一致） |
-| `VOICE_SERVICE_URL` / `VOICE_CHAT_WS_URL` | 是* | 喂养 chat WS |
+| `VOICE_SERVICE_URL` / `VOICE_CHAT_WS_URL` | 是* | 喂养 chat WS。MUST 直连集群内 voice-service（如 `http://voice-service:9802`），MUST NOT 指向公网 gateway：MCP 握手用内部头 `X-Internal-Wx-Id`，经 gateway 且无 Bearer 时该头会被剥离 |
 | `XIAOZHI_MCP_INTERNAL_ADDR` | 否 | 默认 `:9809` |
 | `XIAOZHI_MCP_RECONCILE_INTERVAL_MS` | 否 | 默认 600000；`0`=关闭周期 reconcile |
 | `XIAOZHI_MCP_TOKEN` / `DEVICE_NO` | 否 | 迁移 fallback（DB 为空时） |
