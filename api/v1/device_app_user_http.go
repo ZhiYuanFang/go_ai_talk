@@ -82,10 +82,10 @@ type DeviceWxLoginRes struct {
 
 // DeviceAppleLoginReq Apple 登录（仅业务，不返回 JWT）。
 type DeviceAppleLoginReq struct {
-	g.Meta              `path:"/device/app/api/user/apple/login" method:"post" tags:"device" summary:"Apple 登录业务"`
-	IdentityToken       string `json:"identityToken" dc:"Apple Sign in with Apple 返回的 identityToken（JWT）"`
-	Platform            string `json:"platform" dc:"客户端平台，如 ios"`
-	AuthorizationCode   string `json:"authorizationCode,omitempty" dc:"可选；本变更不强制服务端换票"`
+	g.Meta            `path:"/device/app/api/user/apple/login" method:"post" tags:"device" summary:"Apple 登录业务"`
+	IdentityToken     string `json:"identityToken" dc:"Apple Sign in with Apple 返回的 identityToken（JWT）"`
+	Platform          string `json:"platform" dc:"客户端平台，如 ios"`
+	AuthorizationCode string `json:"authorizationCode,omitempty" dc:"可选；本变更不强制服务端换票"`
 }
 
 // DeviceAppleLoginRes Apple 登录业务响应。
@@ -268,6 +268,25 @@ type DeviceWxInternalListWxIDsByDeviceNoReq struct {
 type DeviceWxInternalListWxIDsByDeviceNoRes struct {
 	WxIds     []int64 `json:"wxIds"`
 	Truncated bool    `json:"truncated" dc:"是否因上限截断"`
+}
+
+// DeviceWxInternalBabyWxAccountsByDeviceNoReq 内部：按成员关系列出宝宝对应 wx 与账号。
+// 不改变 wx-ids-by-device-no 的焦点扇出语义。
+type DeviceWxInternalBabyWxAccountsByDeviceNoReq struct {
+	g.Meta   `path:"/device/app/api/user/internal/baby-wx-accounts-by-device-no" method:"get" tags:"device" summary:"内部按宝宝列对应 wx 与账号"`
+	DeviceNo string `json:"deviceNo" p:"deviceNo" dc:"设备号"`
+}
+
+// DeviceWxInternalBabyWxAccountItem 内部账号行。
+type DeviceWxInternalBabyWxAccountItem struct {
+	WxId    int64  `json:"wxId"`
+	Account string `json:"account"`
+}
+
+// DeviceWxInternalBabyWxAccountsByDeviceNoRes 内部对应账号列表（可能截断）。
+type DeviceWxInternalBabyWxAccountsByDeviceNoRes struct {
+	Items     []DeviceWxInternalBabyWxAccountItem `json:"items"`
+	Truncated bool                                `json:"truncated" dc:"是否因上限截断"`
 }
 
 // DeviceWxInternalDeviceNoByWxIDReq 网关内部：按 wx 主键取 device_no（刷新 access 写 claim 等）。

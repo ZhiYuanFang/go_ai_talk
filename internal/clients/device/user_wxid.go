@@ -167,3 +167,31 @@ func RemoteListWxIDsByDeviceNo(ctx context.Context, deviceNo string) (ids []int6
 	return data.WxIds, data.Truncated, nil
 }
 
+// BabyWxAccount 宝宝对应账号（成员关系 ∪ 焦点漏网）。
+type BabyWxAccount struct {
+	WxId    int64  `json:"wxId"`
+	Account string `json:"account"`
+}
+
+// RemoteListBabyWxAccountsByDeviceNo 经 device internal API 列出宝宝对应 wx 与账号。
+// Returns: 账号行、是否截断、错误。
+func RemoteListBabyWxAccountsByDeviceNo(ctx context.Context, deviceNo string) (items []BabyWxAccount, truncated bool, err error) {
+	deviceNo = strings.TrimSpace(deviceNo)
+	if deviceNo == "" {
+		return nil, false, nil
+	}
+	var data struct {
+		Items     []BabyWxAccount `json:"items"`
+		Truncated bool            `json:"truncated"`
+	}
+	err = userInternalHTTP().doJSON(ctx, "/device/app/api/user/internal/baby-wx-accounts-by-device-no", map[string]string{
+		"deviceNo": deviceNo,
+	}, &data)
+	if err != nil {
+		return nil, false, err
+	}
+	if data.Items == nil {
+		data.Items = []BabyWxAccount{}
+	}
+	return data.Items, data.Truncated, nil
+}

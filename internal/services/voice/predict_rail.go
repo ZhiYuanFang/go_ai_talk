@@ -65,6 +65,44 @@ func wxHasActivePredictPro(ctx context.Context, wxID int64) bool {
 	return active
 }
 
+const (
+	// PredictProStatusActive cash 确认 Pro 未过期。
+	PredictProStatusActive = "active"
+	// PredictProStatusInactive cash 确认未开通或已过期。
+	PredictProStatusInactive = "inactive"
+	// PredictProStatusUnknown cash 查询失败，开通态不可当成未开通。
+	PredictProStatusUnknown = "unknown"
+)
+
+// decidePeekPredictRail 只读计算有效轨与开通态。cash 失败时有效轨按基础，开通态为 unknown。
+func decidePeekPredictRail(stored string, proActive bool, entitlementErr error) (rail, proStatus string) {
+	if entitlementErr != nil {
+		return PredictRailBasic, PredictProStatusUnknown
+	}
+	proStatus = PredictProStatusInactive
+	if proActive {
+		proStatus = PredictProStatusActive
+	}
+	if normalizePredictRail(stored) == PredictRailPro && proActive {
+		return PredictRailPro, proStatus
+	}
+	return PredictRailBasic, proStatus
+}
+
+// PeekEffectivePredictRail 只读有效轨：读选用 + cash Pro 权益。
+// 不 persistPredictRail，不 ApplyPredictProExpiryRollback，不 Refresh。
+func PeekEffectivePredictRail(ctx context.Context, wxID int64) (rail, proStatus string) {
+	if wxID <= 0 {
+		return PredictRailBasic, PredictProStatusInactive
+	}
+	stored := LoadStoredPredictRail(ctx, wxID)
+	active, _, err := cashclient.RemoteFeatureEntitlement(ctx, wxID, cash.FeatureIDPredictCapabilityPro)
+	if err != nil {
+		glog.Warningf(ctx, "[predict-rail] peek_entitlement_err wxId=%d err=%v", wxID, err)
+	}
+	return decidePeekPredictRail(stored, active, err)
+}
+
 // ResolveEffectivePredictRail 推送/LA/内部 GET/snapshot 使用的有效轨。
 // 无 wxId → basic。选用 Pro 但权益失效 → 回写 basic 并返回 basic。
 func ResolveEffectivePredictRail(ctx context.Context, wxID int64) (rail string, expiredRollback bool) {

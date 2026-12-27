@@ -30,7 +30,7 @@ func RegisterVoiceServiceHTTP(s *ghttp.Server) {
 		group.Bind(voicectrl.NewVoiceAdminIntentCuesCtrl())
 		group.Bind(voicectrl.NewVoiceAdminRuleGapsCtrl())
 		group.Bind(voicectrl.NewVoiceAdminMissInboxCtrl())
-		// Hub 预测上报只读：imminent + active-eta（Admin 口令；非 InternalSecret）。
+		// Hub 预测上报只读：imminent + active-eta + 设备总览（Admin 口令；非 InternalSecret）。
 		group.Bind(voicectrl.NewVoiceAdminPredictReportCtrl())
 		// 预测临近 / 进行中 ETA：宿主 voice（care-alert / growth-trajectory / clinic 已退役）。
 		group.Bind(&voicectrl.DevicePredictImminentController{})

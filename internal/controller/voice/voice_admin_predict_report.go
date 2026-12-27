@@ -1,10 +1,10 @@
 package voicectrl
 
-// voice_admin_predict_report.go：Hub 设备数据运维「预测上报」只读接口。
+// voice_admin_predict_report.go：Hub 设备数据运维「预测上报」与总览只读接口。
 //
-// 业务：运维在 history.html 核对 App 上报到 Redis 的 imminent 待办与进行中 ETA。
+// 业务：运维在 history.html 核对 Redis 待办、账号在用版本、两轨预测与训练态。
 // 设计：鉴权同其它 voice Admin（X-Admin-Password，由 gateway 注入）；复用 Load*，
-// 不改写 Redis、不投递 MQ、不推送。与 internal GET 字段对齐，供浏览器经 Admin JWT 访问。
+// 不改写 Redis、不投递 MQ、不推送。供浏览器经 Admin JWT 访问。
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 	"github.com/gogf/gf/v2/net/ghttp"
 )
 
-// VoiceAdminPredictReportCtrl Hub 预测上报只读（imminent + active-eta）。
+// VoiceAdminPredictReportCtrl Hub 预测上报只读（imminent + active-eta + 设备总览）。
 type VoiceAdminPredictReportCtrl struct{}
 
 // NewVoiceAdminPredictReportCtrl 构造管理端预测上报控制器。
@@ -96,4 +96,68 @@ func (c *VoiceAdminPredictReportCtrl) ActiveEtaGet(ctx context.Context, req *v1.
 		})
 	}
 	return &v1.VoiceAdminPredictActiveEtaGetRes{Items: out}, nil
+}
+
+func mapAdminPredictEvents(list []voice.PredictImminentPendingItem) []v1.PredictImminentPendingEventItem {
+	out := make([]v1.PredictImminentPendingEventItem, 0, len(list))
+	for _, it := range list {
+		out = append(out, v1.PredictImminentPendingEventItem{
+			EventId:           it.EventId,
+			NextAt:            it.NextAt,
+			Title:             it.Title,
+			ParentEventName:   it.ParentEventName,
+			ExpectKind:        it.ExpectKind,
+			ExpectDurationSec: it.ExpectDurationSec,
+			ExpectAmount:      it.ExpectAmount,
+			ExpectUnit:        it.ExpectUnit,
+		})
+	}
+	return out
+}
+
+// DeviceOverviewGet GET /voice/admin/api/predict/device-overview?deviceNo=
+// 只读聚合账号在用版本、两轨 pending、Pro 预警与训练态。
+func (c *VoiceAdminPredictReportCtrl) DeviceOverviewGet(ctx context.Context, req *v1.VoiceAdminPredictDeviceOverviewGetReq) (res *v1.VoiceAdminPredictDeviceOverviewGetRes, err error) {
+	if err = c.requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	ov, err := voice.LoadPredictDeviceOverview(ctx, deviceNo)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]v1.VoiceAdminPredictDeviceOverviewAccount, 0, len(ov.Accounts))
+	for _, it := range ov.Accounts {
+		accounts = append(accounts, v1.VoiceAdminPredictDeviceOverviewAccount{
+			WxId:          it.WxId,
+			Account:       it.Account,
+			EffectiveRail: it.EffectiveRail,
+			ProStatus:     it.ProStatus,
+		})
+	}
+	alerts := make([]v1.VoiceAdminPredictDeviceOverviewAlert, 0, len(ov.ProAlerts))
+	for _, it := range ov.ProAlerts {
+		alerts = append(alerts, v1.VoiceAdminPredictDeviceOverviewAlert{
+			Level:   it.Level,
+			EventId: it.EventId,
+			Code:    it.Code,
+			Message: it.Message,
+		})
+	}
+	return &v1.VoiceAdminPredictDeviceOverviewGetRes{
+		Accounts:          accounts,
+		AccountsTruncated: ov.AccountsTruncated,
+		BasicEvents:       mapAdminPredictEvents(ov.BasicEvents),
+		ProEvents:         mapAdminPredictEvents(ov.ProEvents),
+		ProAlerts:         alerts,
+		ML: v1.VoiceAdminPredictDeviceOverviewML{
+			State:     ov.ML.State,
+			Reason:    ov.ML.Reason,
+			TrainedAt: ov.ML.TrainedAt,
+			Version:   ov.ML.Version,
+		},
+	}, nil
 }

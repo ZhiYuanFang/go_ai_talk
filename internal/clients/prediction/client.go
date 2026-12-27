@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -68,6 +69,14 @@ type TrainResult struct {
 	SampleCount int    `json:"sampleCount"`
 }
 
+// StatusResult 只读模型状态；trained=true 表示已有可用在线模型。
+type StatusResult struct {
+	Trained   bool   `json:"trained"`
+	Reason    string `json:"reason"`
+	TrainedAt int64  `json:"trainedAt"`
+	Version   int    `json:"version"`
+}
+
 func predictionBase() (string, string, error) {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("PYTHON_PREDICTION_URL")), "/")
 	if base == "" {
@@ -78,6 +87,31 @@ func predictionBase() (string, string, error) {
 		return "", "", gerror.NewCode(gcode.CodeInternalError, "未配置 DEVICE_GATEWAY_INTERNAL_SECRET")
 	}
 	return base, secret, nil
+}
+
+func getJSON(ctx context.Context, path string, timeout time.Duration) ([]byte, error) {
+	base, secret, err := predictionBase()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(httpmeta.HeaderDeviceGatewayInternalSecret, secret)
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		glog.Warningf(ctx, "[clients/prediction] %s 调用失败 err=%v", path, err)
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction 调用失败")
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		glog.Warningf(ctx, "[clients/prediction] %s HTTP=%d body=%s", path, resp.StatusCode, string(body))
+		return nil, gerror.NewCode(gcode.CodeInternalError, fmt.Sprintf("prediction HTTP %d", resp.StatusCode))
+	}
+	return body, nil
 }
 
 func postJSON(ctx context.Context, path string, payload interface{}, timeout time.Duration) ([]byte, error) {
@@ -105,6 +139,23 @@ func postJSON(ctx context.Context, path string, payload interface{}, timeout tim
 		return nil, gerror.NewCode(gcode.CodeInternalError, fmt.Sprintf("prediction HTTP %d", resp.StatusCode))
 	}
 	return body, nil
+}
+
+// Status 只读查询宝宝是否已有可用在线模型。禁止用 Train/Infer 探活。
+func Status(ctx context.Context, deviceNo string) (*StatusResult, error) {
+	dn := strings.TrimSpace(deviceNo)
+	if dn == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	body, err := getJSON(ctx, "/v1/internal/status?deviceNo="+url.QueryEscape(dn), 8*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var out StatusResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction status 解析失败")
+	}
+	return &out, nil
 }
 
 // Train 按宝宝首训/训练。

@@ -89,6 +89,92 @@
         <p id="predictReportStatus" class="muted" style="margin:8px 0 0;"></p>
     </div>
 
+    <div class="card glass hub-card-span-2" id="predictOverviewCard">
+        <div class="section-head">
+            <h3>预测账号与双轨结果</h3>
+            <div class="meta-row">
+                <button id="refreshPredictOverviewBtn" class="btn-secondary" type="button">刷新</button>
+            </div>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+            只读展示该宝宝对应账号的在用版本与 Pro 开通，以及宝宝级基础/Pro 下次预测、Python 预警与机器学习态。预警为上次 Pro 推理写入的快照。本卡不改 Redis、不训练。
+        </p>
+        <div id="predictOverviewAccountsEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无账号</div>
+        <div id="predictOverviewTruncated" class="muted" style="display:none;margin:0 0 10px;">账号未列全（已截断）</div>
+        <div class="table-wrap scroll-max-20" id="predictOverviewAccountsWrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>wxId</th>
+                        <th>账号</th>
+                        <th>在用版本</th>
+                        <th>开通 Pro</th>
+                    </tr>
+                </thead>
+                <tbody id="predictOverviewAccountsBody"></tbody>
+            </table>
+        </div>
+        <div class="hub-md" id="predictOverviewRails" style="margin-top:14px;">
+            <div class="hub-md-master">
+                <h4 style="margin:0 0 6px;">基础版下次预测</h4>
+                <div id="predictOverviewBasicEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
+                <div class="table-wrap scroll-max-20" id="predictOverviewBasicWrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>eventId</th>
+                                <th>nextAt</th>
+                                <th>title</th>
+                                <th>expectKind</th>
+                                <th>expectDurationSec</th>
+                                <th>expectAmount</th>
+                                <th>expectUnit</th>
+                            </tr>
+                        </thead>
+                        <tbody id="predictOverviewBasicBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="hub-md-detail">
+                <h4 style="margin:0 0 6px;">Pro 版下次预测</h4>
+                <p id="predictOverviewMl" class="muted" style="margin:0 0 8px;">机器学习：—</p>
+                <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
+                <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>eventId</th>
+                                <th>nextAt</th>
+                                <th>title</th>
+                                <th>expectKind</th>
+                                <th>expectDurationSec</th>
+                                <th>expectAmount</th>
+                                <th>expectUnit</th>
+                            </tr>
+                        </thead>
+                        <tbody id="predictOverviewProBody"></tbody>
+                    </table>
+                </div>
+                <h4 style="margin:14px 0 6px;">Pro 预警</h4>
+                <div id="predictOverviewAlertEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
+                <div class="table-wrap scroll-max-20" id="predictOverviewAlertWrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>level</th>
+                                <th>eventId</th>
+                                <th>code</th>
+                                <th>message</th>
+                            </tr>
+                        </thead>
+                        <tbody id="predictOverviewAlertBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <p id="predictOverviewStatus" class="muted" style="margin:8px 0 0;"></p>
+    </div>
+
     <div class="card glass hub-card-span-2" id="predictAccuracyCard">
         <div class="section-head">
             <h3>预测准确率</h3>
@@ -699,6 +785,118 @@
             statusEl.textContent = '已刷新 · ' + new Date().toLocaleString();
         }
 
+        function overviewRailLabel(rail){
+            return String(rail || '').toLowerCase() === 'pro' ? 'Pro' : '基础';
+        }
+
+        function overviewProLabel(st){
+            const v = String(st || '').toLowerCase();
+            if(v === 'active') return '是';
+            if(v === 'unknown') return '未知';
+            return '否';
+        }
+
+        function overviewMlLabel(ml){
+            const state = String((ml && ml.state) || '').toLowerCase();
+            if(state === 'completed') return '机器学习：已完成';
+            if(state === 'unreachable') return '机器学习：不可达';
+            const reason = String((ml && ml.reason) || '').trim();
+            return reason ? ('机器学习：未完成（' + reason + '）') : '机器学习：未完成';
+        }
+
+        function renderOverviewEvents(list, bodyId, emptyId, wrapId){
+            const body = document.getElementById(bodyId);
+            const empty = document.getElementById(emptyId);
+            const wrap = document.getElementById(wrapId);
+            body.innerHTML = '';
+            const rows = Array.isArray(list) ? list : [];
+            if(rows.length === 0){
+                empty.style.display = 'block';
+                wrap.style.display = 'none';
+                return;
+            }
+            empty.style.display = 'none';
+            wrap.style.display = '';
+            rows.forEach(function(it){
+                const tr = document.createElement('tr');
+                const amount = (it.expectAmount != null && it.expectAmount !== '') ? it.expectAmount : '';
+                tr.innerHTML =
+                    '<td>' + escapeHtml(it.eventId) + '</td>' +
+                    cellWithUnix(it.nextAt) +
+                    '<td>' + escapeHtml(it.title) + '</td>' +
+                    '<td>' + escapeHtml(it.expectKind) + '</td>' +
+                    '<td>' + escapeHtml(it.expectDurationSec) + '</td>' +
+                    '<td>' + escapeHtml(amount) + '</td>' +
+                    '<td>' + escapeHtml(it.expectUnit) + '</td>';
+                body.appendChild(tr);
+            });
+        }
+
+        function renderPredictOverview(payload){
+            const accounts = (payload && Array.isArray(payload.accounts)) ? payload.accounts : [];
+            const accBody = document.getElementById('predictOverviewAccountsBody');
+            const accEmpty = document.getElementById('predictOverviewAccountsEmpty');
+            const accWrap = document.getElementById('predictOverviewAccountsWrap');
+            const trunc = document.getElementById('predictOverviewTruncated');
+            accBody.innerHTML = '';
+            trunc.style.display = (payload && payload.accountsTruncated) ? 'block' : 'none';
+            if(accounts.length === 0){
+                accEmpty.style.display = 'block';
+                accWrap.style.display = 'none';
+            }else{
+                accEmpty.style.display = 'none';
+                accWrap.style.display = '';
+                accounts.forEach(function(it){
+                    const tr = document.createElement('tr');
+                    const account = String(it.account || '').trim() || '—';
+                    tr.innerHTML =
+                        '<td>' + escapeHtml(it.wxId) + '</td>' +
+                        '<td>' + escapeHtml(account) + '</td>' +
+                        '<td>' + escapeHtml(overviewRailLabel(it.effectiveRail)) + '</td>' +
+                        '<td>' + escapeHtml(overviewProLabel(it.proStatus)) + '</td>';
+                    accBody.appendChild(tr);
+                });
+            }
+            renderOverviewEvents(payload && payload.basicEvents, 'predictOverviewBasicBody', 'predictOverviewBasicEmpty', 'predictOverviewBasicWrap');
+            renderOverviewEvents(payload && payload.proEvents, 'predictOverviewProBody', 'predictOverviewProEmpty', 'predictOverviewProWrap');
+            document.getElementById('predictOverviewMl').textContent = overviewMlLabel(payload && payload.ml);
+            const alerts = (payload && Array.isArray(payload.proAlerts)) ? payload.proAlerts : [];
+            const alertBody = document.getElementById('predictOverviewAlertBody');
+            const alertEmpty = document.getElementById('predictOverviewAlertEmpty');
+            const alertWrap = document.getElementById('predictOverviewAlertWrap');
+            alertBody.innerHTML = '';
+            if(alerts.length === 0){
+                alertEmpty.style.display = 'block';
+                alertWrap.style.display = 'none';
+            }else{
+                alertEmpty.style.display = 'none';
+                alertWrap.style.display = '';
+                alerts.forEach(function(it){
+                    const tr = document.createElement('tr');
+                    tr.innerHTML =
+                        '<td>' + escapeHtml(it.level) + '</td>' +
+                        '<td>' + escapeHtml(it.eventId) + '</td>' +
+                        '<td>' + escapeHtml(it.code) + '</td>' +
+                        '<td>' + escapeHtml(it.message) + '</td>';
+                    alertBody.appendChild(tr);
+                });
+            }
+        }
+
+        async function loadPredictOverview(){
+            const statusEl = document.getElementById('predictOverviewStatus');
+            if(!deviceNo){
+                renderPredictOverview({ accounts: [], basicEvents: [], proEvents: [], proAlerts: [], ml: {} });
+                statusEl.textContent = '未指定设备号';
+                return;
+            }
+            statusEl.textContent = '加载中…';
+            const qs = 'deviceNo=' + encodeURIComponent(deviceNo);
+            const payload = await api('/voice/admin/api/predict/device-overview?' + qs);
+            renderPredictOverview(payload || {});
+            statusEl.textContent = '已刷新 · ' + new Date().toLocaleString();
+        }
+
         let predictAccuracyState = { days: [], cards: [], selected: null };
 
         function predictAccuracyDayLabel(dateStr, days){
@@ -978,6 +1176,8 @@
                 renderPredictImminent([]);
                 renderPredictActiveEta([]);
                 document.getElementById('predictReportStatus').textContent = '未指定设备号';
+                renderPredictOverview({ accounts: [], basicEvents: [], proEvents: [], proAlerts: [], ml: {} });
+                document.getElementById('predictOverviewStatus').textContent = '未指定设备号';
                 return;
             }
             try {
@@ -993,6 +1193,12 @@
             } catch (pe) {
                 document.getElementById('predictReportStatus').textContent =
                     '预测上报加载失败：' + (pe.message || '未知错误');
+            }
+            try {
+                await loadPredictOverview();
+            } catch (oe) {
+                document.getElementById('predictOverviewStatus').textContent =
+                    '预测总览加载失败：' + (oe.message || '未知错误');
             }
             try {
                 await loadPredictAccuracy();
@@ -1024,6 +1230,14 @@
                 await loadPredictReport();
             }catch(e){
                 document.getElementById('predictReportStatus').textContent =
+                    '刷新失败：' + (e.message || '未知错误');
+            }
+        });
+        document.getElementById('refreshPredictOverviewBtn').addEventListener('click', async () => {
+            try{
+                await loadPredictOverview();
+            }catch(e){
+                document.getElementById('predictOverviewStatus').textContent =
                     '刷新失败：' + (e.message || '未知错误');
             }
         });

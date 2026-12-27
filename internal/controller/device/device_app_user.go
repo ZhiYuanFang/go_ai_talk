@@ -1,10 +1,10 @@
 package devicectrl
 
 import (
-	"hello/internal/platform/httpmeta"
 	"context"
 	"errors"
 	v1 "hello/api/v1"
+	"hello/internal/platform/httpmeta"
 	device "hello/internal/services/device"
 	"strings"
 
@@ -466,4 +466,26 @@ func (c *DeviceAppUserCtrl) InternalListWxIDsByDeviceNo(ctx context.Context, req
 		ids = []int64{}
 	}
 	return &v1.DeviceWxInternalListWxIDsByDeviceNoRes{WxIds: ids, Truncated: truncated}, nil
+}
+
+// InternalBabyWxAccountsByDeviceNo GET /device/app/api/user/internal/baby-wx-accounts-by-device-no
+// 成员关系 ∪ 焦点漏网行；不改扇出用的 wx-ids-by-device-no。
+func (c *DeviceAppUserCtrl) InternalBabyWxAccountsByDeviceNo(ctx context.Context, req *v1.DeviceWxInternalBabyWxAccountsByDeviceNoReq) (res *v1.DeviceWxInternalBabyWxAccountsByDeviceNoRes, err error) {
+	r := ghttp.RequestFromCtx(ctx)
+	if !device.ValidateGatewayInternalSecret(device.GatewayInternalSecretHeaderFromRequest(r)) {
+		return nil, gerror.NewCode(gcode.CodeNotAuthorized, "内部接口未授权")
+	}
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	rows, truncated, err := device.ListBabyWxAccountsByDeviceNo(ctx, deviceNo)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]v1.DeviceWxInternalBabyWxAccountItem, 0, len(rows))
+	for _, it := range rows {
+		items = append(items, v1.DeviceWxInternalBabyWxAccountItem{WxId: it.WxId, Account: it.Account})
+	}
+	return &v1.DeviceWxInternalBabyWxAccountsByDeviceNoRes{Items: items, Truncated: truncated}, nil
 }
