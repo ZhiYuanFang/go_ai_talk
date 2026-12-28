@@ -97,7 +97,7 @@
             </div>
         </div>
         <p class="muted" style="margin:0 0 10px;">
-            只读展示该宝宝对应账号的在用版本与 Pro 开通，以及宝宝级基础/Pro 下次预测、Python 预警与机器学习态。预警为上次 Pro 推理写入的快照。本卡不改 Redis、不训练。
+            只读展示该宝宝对应账号的在用版本与 Pro 开通，以及宝宝级基础/Pro 下次预测、Python 预警与机器学习门槛进度、学习健康和中文说明。预警为上次 Pro 推理写入的快照。本卡不改 Redis、不训练。
         </p>
         <div id="predictOverviewAccountsEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无账号</div>
         <div id="predictOverviewTruncated" class="muted" style="display:none;margin:0 0 10px;">账号未列全（已截断）</div>
@@ -137,7 +137,7 @@
             </div>
             <div class="hub-md-detail">
                 <h4 style="margin:0 0 6px;">Pro 版下次预测</h4>
-                <p id="predictOverviewMl" class="muted" style="margin:0 0 8px;">机器学习：—</p>
+                <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
                     <table>
@@ -796,12 +796,37 @@
             return '否';
         }
 
-        function overviewMlLabel(ml){
+        function overviewMlHtml(ml){
             const state = String((ml && ml.state) || '').toLowerCase();
-            if(state === 'completed') return '机器学习：已完成';
-            if(state === 'unreachable') return '机器学习：不可达';
-            const reason = String((ml && ml.reason) || '').trim();
-            return reason ? ('机器学习：未完成（' + reason + '）') : '机器学习：未完成';
+            const lines = [];
+            if(state === 'completed') lines.push('机器学习：已完成');
+            else if(state === 'unreachable') lines.push('机器学习：不可达');
+            else lines.push('机器学习：未完成');
+            if(state !== 'unreachable'){
+                if(ml && ml.sampleKnown === true){
+                    const n = Number(ml.sampleCount || 0);
+                    const gate = Number(ml.sampleGate || 30);
+                    lines.push('门槛进度：' + n + '/' + gate);
+                }else if(ml && ml.sampleKnown === false){
+                    lines.push('门槛进度：暂时未知');
+                }
+                if(state === 'completed'){
+                    lines.push(
+                        '学习健康：间隔更新 ' + Number((ml && ml.intervalUpdates) || 0) +
+                        ' 次，用时更新 ' + Number((ml && ml.durationUpdates) || 0) +
+                        ' 次，用量更新 ' + Number((ml && ml.amountUpdates) || 0) + ' 次'
+                    );
+                    const lastId = Number((ml && ml.lastLearnedHistoryId) || 0);
+                    if(lastId > 0) lines.push('最后学到历史 id：' + lastId);
+                    const trained = formatPredictUnix(ml && ml.trainedAt);
+                    if(trained.text) lines.push('最近学习：' + trained.text);
+                }
+            }
+            const msg = String((ml && ml.message) || '').trim();
+            if(msg) lines.push('说明：' + msg);
+            else if(state === 'unreachable') lines.push('说明：预测服务暂时不可达');
+            else if(state === 'incomplete') lines.push('说明：机器学习未完成');
+            return lines.map(escapeHtml).join('<br>');
         }
 
         function renderOverviewEvents(list, bodyId, emptyId, wrapId){
@@ -859,7 +884,7 @@
             }
             renderOverviewEvents(payload && payload.basicEvents, 'predictOverviewBasicBody', 'predictOverviewBasicEmpty', 'predictOverviewBasicWrap');
             renderOverviewEvents(payload && payload.proEvents, 'predictOverviewProBody', 'predictOverviewProEmpty', 'predictOverviewProWrap');
-            document.getElementById('predictOverviewMl').textContent = overviewMlLabel(payload && payload.ml);
+            document.getElementById('predictOverviewMl').innerHTML = overviewMlHtml(payload && payload.ml);
             const alerts = (payload && Array.isArray(payload.proAlerts)) ? payload.proAlerts : [];
             const alertBody = document.getElementById('predictOverviewAlertBody');
             const alertEmpty = document.getElementById('predictOverviewAlertEmpty');

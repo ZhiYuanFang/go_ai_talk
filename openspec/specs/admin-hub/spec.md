@@ -2246,3 +2246,24 @@ cash-service MUST 提供 `GET /cash/admin/api/vip/product` 与 `POST /cash/admin
 #### Scenario: 改月费
 - **WHEN** 管理员将商户连续订阅月费改为非默认分值并保存
 - **THEN** 后续商户读价 MUST 反映新 `price_fen`
+
+### Requirement: 设备运维页 SHALL 展示机器学习门槛进度与中文说明
+
+设备数据运维页 Pro 结果区 MUST 展示该宝宝机器学习完成态、门槛进度、学习健康与给运维看的中文说明。未完成时 MUST NOT 把 `no_model` 等机器码直接当作运维文案。进度未知 MUST 可区分于 0 条。prediction 不可达时 MUST 用中文说明不可达。页面 MUST 仍经 Admin JWT 读取总览，MUST NOT 在浏览器持有 internal secret。
+
+#### Scenario: 未满门槛显示进度与中文
+
+- **WHEN** 总览返回机器学习未完成，且门槛进度为 18/30，并带中文说明
+- **THEN** Pro 结果区 MUST 显示未完成、18/30 与该中文说明
+- **AND** MUST NOT 只展示 `insufficient_samples` 或 `no_model`
+
+#### Scenario: 已完成展示学习健康
+
+- **WHEN** 总览返回机器学习已完成，并带间隔/用时/用量更新次数
+- **THEN** Pro 结果区 MUST 显示已完成与这些健康数字
+
+#### Scenario: 进度未知不显示成 0 条
+
+- **WHEN** 总览标明门槛进度未知
+- **THEN** 页面 MUST 明示进度暂时未知
+- **AND** MUST NOT 把它展示成当前 0 条

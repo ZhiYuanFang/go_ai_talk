@@ -69,12 +69,22 @@ type TrainResult struct {
 	SampleCount int    `json:"sampleCount"`
 }
 
-// StatusResult 只读模型状态；trained=true 表示已有可用在线模型。
+// StatusResult 只读模型运维状态；trained=true 表示已有可用在线模型。
 type StatusResult struct {
-	Trained   bool   `json:"trained"`
-	Reason    string `json:"reason"`
-	TrainedAt int64  `json:"trainedAt"`
-	Version   int    `json:"version"`
+	Trained              bool   `json:"trained"`
+	Reason               string `json:"reason"`
+	Message              string `json:"message"`
+	TrainedAt            int64  `json:"trainedAt"`
+	Version              int    `json:"version"`
+	SampleCount          int    `json:"sampleCount"`
+	SampleGate           int    `json:"sampleGate"`
+	SampleKnown          bool   `json:"sampleKnown"`
+	SampleReady          bool   `json:"sampleReady"`
+	IntervalUpdates      int    `json:"intervalUpdates"`
+	DurationUpdates      int    `json:"durationUpdates"`
+	AmountUpdates        int    `json:"amountUpdates"`
+	LastLearnedHistoryId int    `json:"lastLearnedHistoryId"`
+	LastLearnedStartTime int    `json:"lastLearnedStartTime"`
 }
 
 func predictionBase() (string, string, error) {
@@ -147,7 +157,7 @@ func Status(ctx context.Context, deviceNo string) (*StatusResult, error) {
 	if dn == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
-	body, err := getJSON(ctx, "/v1/internal/status?deviceNo="+url.QueryEscape(dn), 8*time.Second)
+	body, err := getJSON(ctx, "/v1/internal/status?deviceNo="+url.QueryEscape(dn), 15*time.Second)
 	if err != nil {
 		return nil, err
 	}

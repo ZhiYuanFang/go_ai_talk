@@ -1630,4 +1630,24 @@ active-eta PUT/清空 MUST NOT 触发 Live Activity Refresh。
 - **THEN** Redis active-eta MUST be updated as today
 - **AND** the system MUST NOT schedule Live Activity Refresh from that sync alone
 
+### Requirement: 总览机器学习状态 SHALL 透传进度健康与中文说明
+
+设备预测总览中的机器学习状态 MUST 来自 prediction 只读查询，MUST NOT 调用 train 或 infer。MUST 透传门槛进度、学习健康与中文 `message`。状态 MUST 仍能区分已完成、未完成与查询失败。缺新字段时 MUST 仍能判断完成态。查询失败时 MUST 仍返回两轨 Redis 结果，并将训练态标为不可达且给出中文说明。
+
+#### Scenario: 透传未完成进度与中文
+
+- **WHEN** prediction 只读状态返回未完成、门槛 18/30 与中文说明
+- **THEN** 总览机器学习对象 MUST 含未完成、该进度与该中文说明
+
+#### Scenario: 旧状态仍可判断完成
+
+- **WHEN** prediction 只读状态仅含 `trained=true`
+- **THEN** 总览 MUST 仍标为已完成
+
+#### Scenario: 不可达仍返回两轨
+
+- **WHEN** 只读状态查询失败
+- **THEN** 总览 MUST 将训练态标为不可达并给出中文说明
+- **AND** MUST 仍返回已加载的基础与 Pro Redis 预测
+
 ---

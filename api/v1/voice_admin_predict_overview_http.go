@@ -27,10 +27,20 @@ type VoiceAdminPredictDeviceOverviewAlert struct {
 
 // VoiceAdminPredictDeviceOverviewML 宝宝机器学习态。
 type VoiceAdminPredictDeviceOverviewML struct {
-	State     string `json:"state" dc:"completed|incomplete|unreachable"`
-	Reason    string `json:"reason,omitempty"`
-	TrainedAt int64  `json:"trainedAt,omitempty"`
-	Version   int    `json:"version,omitempty"`
+	State                string `json:"state" dc:"completed|incomplete|unreachable"`
+	Reason               string `json:"reason,omitempty"`
+	Message              string `json:"message,omitempty" dc:"给运维看的中文说明"`
+	TrainedAt            int64  `json:"trainedAt,omitempty"`
+	Version              int    `json:"version,omitempty"`
+	SampleCount          int    `json:"sampleCount"`
+	SampleGate           int    `json:"sampleGate,omitempty"`
+	SampleKnown          bool   `json:"sampleKnown"`
+	SampleReady          bool   `json:"sampleReady"`
+	IntervalUpdates      int    `json:"intervalUpdates"`
+	DurationUpdates      int    `json:"durationUpdates"`
+	AmountUpdates        int    `json:"amountUpdates"`
+	LastLearnedHistoryId int    `json:"lastLearnedHistoryId,omitempty"`
+	LastLearnedStartTime int64  `json:"lastLearnedStartTime,omitempty"`
 }
 
 // VoiceAdminPredictDeviceOverviewGetRes 管理端总览响应。

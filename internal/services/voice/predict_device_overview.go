@@ -33,10 +33,20 @@ type PredictDeviceOverviewAccount struct {
 
 // PredictDeviceOverviewML 宝宝机器学习态。
 type PredictDeviceOverviewML struct {
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	TrainedAt int64  `json:"trainedAt,omitempty"`
-	Version   int    `json:"version,omitempty"`
+	State                string `json:"state"`
+	Reason               string `json:"reason,omitempty"`
+	Message              string `json:"message,omitempty"`
+	TrainedAt            int64  `json:"trainedAt,omitempty"`
+	Version              int    `json:"version,omitempty"`
+	SampleCount          int    `json:"sampleCount"`
+	SampleGate           int    `json:"sampleGate,omitempty"`
+	SampleKnown          bool   `json:"sampleKnown"`
+	SampleReady          bool   `json:"sampleReady"`
+	IntervalUpdates      int    `json:"intervalUpdates"`
+	DurationUpdates      int    `json:"durationUpdates"`
+	AmountUpdates        int    `json:"amountUpdates"`
+	LastLearnedHistoryId int    `json:"lastLearnedHistoryId,omitempty"`
+	LastLearnedStartTime int64  `json:"lastLearnedStartTime,omitempty"`
 }
 
 // PredictDeviceOverview 设备预测总览。
@@ -51,25 +61,42 @@ type PredictDeviceOverview struct {
 
 func mapPredictMLStatus(st *predictionclient.StatusResult, err error) PredictDeviceOverviewML {
 	if err != nil || st == nil {
-		return PredictDeviceOverviewML{State: PredictMLStateUnreachable, Reason: "unreachable"}
-	}
-	if st.Trained {
 		return PredictDeviceOverviewML{
-			State:     PredictMLStateCompleted,
-			TrainedAt: st.TrainedAt,
-			Version:   st.Version,
+			State:   PredictMLStateUnreachable,
+			Reason:  "unreachable",
+			Message: "预测服务暂时不可达",
 		}
 	}
-	reason := strings.TrimSpace(st.Reason)
-	if reason == "" {
-		reason = "no_model"
+	out := PredictDeviceOverviewML{
+		Reason:               strings.TrimSpace(st.Reason),
+		Message:              strings.TrimSpace(st.Message),
+		TrainedAt:            st.TrainedAt,
+		Version:              st.Version,
+		SampleCount:          st.SampleCount,
+		SampleGate:           st.SampleGate,
+		SampleKnown:          st.SampleKnown,
+		SampleReady:          st.SampleReady,
+		IntervalUpdates:      st.IntervalUpdates,
+		DurationUpdates:      st.DurationUpdates,
+		AmountUpdates:        st.AmountUpdates,
+		LastLearnedHistoryId: st.LastLearnedHistoryId,
+		LastLearnedStartTime: int64(st.LastLearnedStartTime),
 	}
-	return PredictDeviceOverviewML{
-		State:     PredictMLStateIncomplete,
-		Reason:    reason,
-		TrainedAt: st.TrainedAt,
-		Version:   st.Version,
+	if st.Trained {
+		out.State = PredictMLStateCompleted
+		if out.Message == "" {
+			out.Message = "机器学习已完成"
+		}
+		return out
 	}
+	out.State = PredictMLStateIncomplete
+	if out.Reason == "" {
+		out.Reason = "no_model"
+	}
+	if out.Message == "" {
+		out.Message = "机器学习未完成"
+	}
+	return out
 }
 
 // LoadPredictDeviceOverview 只读聚合 Hub 总览。Pro 空列表不回填基础轨。
