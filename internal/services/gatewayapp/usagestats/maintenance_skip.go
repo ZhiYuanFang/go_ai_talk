@@ -13,8 +13,8 @@ var maintenanceExactAPI = map[string]struct{}{
 	"POST /device/app/api/token/refresh": {},
 	// 内部会话吊销：服务间密钥调用，不计入 App usage（hub-rename-baby-device-no）。
 	"POST /device/app/api/internal/sessions/revoke": {},
-	"GET /device/app/api/version/check":  {},
-	"GET /device/app/api/site/home": {},
+	"GET /device/app/api/version/check":             {},
+	"GET /device/app/api/site/home":                 {},
 	// 小智引导视频清单：官网匿名只读 + App 同源 list；负责人确认不计入 usage（refresh-pangbao-home-capability-story）。
 	"GET /cash/app/api/xiaozhi-mcp/guide-videos": {},
 	// 全局推送注册/注销：负责人确认不计入 usage（extract-push-service）。
@@ -27,11 +27,13 @@ var maintenanceExactAPI = map[string]struct{}{
 	"GET /device/history/api/event/options":           {},
 	// 历史 SSE 长连接：对标 WS Upgrade 排除；不计入短请求 usage（add-history-sse-channel）。
 	"GET /device/app/sse/history": {},
+	// Pro 预测 SSE 长连接：对标历史 SSE；不计入短请求 usage（notify-predict-pro-sse）。
+	"GET /device/app/sse/predict-pro": {},
 	// expect-batch：负责人确认不计入 usage（history-expect-batch-patch-go；Flutter 锚点链后台补丁）。
 	"POST /device/history/api/event/expect-batch": {},
-	"GET /ucg/app/api/conversations":        {},
-	"GET /device/app/api/user/get":          {},
-	"GET /device/history/api/list":          {},
+	"GET /ucg/app/api/conversations":              {},
+	"GET /device/app/api/user/get":                {},
+	"GET /device/history/api/list":                {},
 	// Apple ASN / 支付宝 notify：渠道机器回调，不计入 App usage（负责人确认）；路径仍为历史 /vip/*。
 	"POST /cash/app/api/vip/apple/notifications": {},
 	"POST /cash/app/api/vip/alipay/notify":       {},
@@ -45,11 +47,11 @@ var maintenanceExactAPI = map[string]struct{}{
 	"GET /cash/app/api/invite/invitees": {},
 	"GET /ucg/app/api/force/ledger":     {},
 	// 负责人确认：下列不计入 usage，仅精确匹配该方法与路径。
-	"GET /device/history/api/filter":           {},
+	"GET /device/history/api/filter": {},
 	// 按事件批量最近发生：负责人确认不计入 usage（predict-merge-predict-contract；对标 filter）。
 	"GET /device/history/api/event/latest-by-event": {},
 	"GET /ucg/app/api/notifications/comments":       {},
-	"PUT /device/api/predict/imminent/pending":       {},
+	"PUT /device/api/predict/imminent/pending":      {},
 	// 进行中计时 ETA 全量同步：负责人确认不计入 usage（predict-active-timing-eta；对标 imminent pending）。
 	"PUT /device/api/predict/active-eta/pending": {},
 	// 预约下次约定读写：负责人确认不计入 usage（appointment-event-next-at；客户端日历备忘同步）。

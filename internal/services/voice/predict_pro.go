@@ -1,5 +1,5 @@
 // Pro 轨权威写入：prediction 推理成功后整表替换 Pro pending/alerts，并合并预约约定。
-// 推理失败保持空 Pro 键，禁止用基础轨回填。本文件不改基础 PUT 键。
+// 同时写展示快照。推理失败保持空推送键，展示保留上一份，禁止用基础轨回填。本文件不改基础 PUT 键。
 package voice
 
 import (
@@ -312,6 +312,21 @@ func WritePredictProFromInfer(ctx context.Context, deviceNo string, infer *predi
 		return err
 	}
 	publishPendingDelays(ctx, deviceNo, PredictRailPro, items)
+	status := PredictProDisplayReady
+	if infer.RetrainStarted {
+		status = PredictProDisplayRetraining
+	}
+	disp := PredictProDisplay{
+		Events:        items,
+		Alerts:        alerts,
+		ActiveEtas:    etas,
+		DisplayStatus: status,
+		Message:       predictProDisplayMessage(status, ""),
+		SampleCount:   infer.SampleCount,
+	}
+	if err := savePredictProDisplay(ctx, deviceNo, disp); err != nil {
+		glog.Warningf(ctx, "[predict-pro] save display failed deviceNoLen=%d err=%v", len(deviceNo), err)
+	}
 	refreshUnifiedLiveActivity(ctx, deviceNo)
 	return nil
 }
@@ -322,12 +337,15 @@ func EnsurePredictProModel(ctx context.Context, deviceNo string) error {
 	if deviceNo == "" {
 		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
+	MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayTraining, "")
 	tr, err := predictionclient.Train(ctx, deviceNo)
 	if err != nil {
+		MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayFailed, "")
 		return err
 	}
 	if tr == nil || !tr.Trained {
 		glog.Warningf(ctx, "[predict-pro] ensure skip train deviceNoLen=%d reason=%s", len(deviceNo), trReason(tr))
+		MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayIncomplete, trReason(tr))
 		return nil
 	}
 	return RecomputePredictPro(ctx, deviceNo, false)
@@ -340,7 +358,7 @@ func trReason(tr *predictionclient.TrainResult) string {
 	return tr.Reason
 }
 
-// RecomputePredictPro CUD/开通后：有有效 Pro 绑定才 infer。失败保持空 Pro 键。
+// RecomputePredictPro CUD/开通后：有有效 Pro 绑定才 infer。失败保持空推送键，展示保留上一份。
 func RecomputePredictPro(ctx context.Context, deviceNo string, createdNonAppointment bool) error {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
@@ -349,16 +367,32 @@ func RecomputePredictPro(ctx context.Context, deviceNo string, createdNonAppoint
 	if !DeviceHasActivePredictProBinding(ctx, deviceNo) {
 		return nil
 	}
+	MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayUpdating, "")
 	infer, err := predictionclient.Infer(ctx, deviceNo, createdNonAppointment)
 	if err != nil {
-		glog.Warningf(ctx, "[predict-pro] infer failed deviceNoLen=%d err=%v (pro keys stay empty)", len(deviceNo), err)
+		glog.Warningf(ctx, "[predict-pro] infer failed deviceNoLen=%d err=%v (pro push keys stay empty)", len(deviceNo), err)
+		MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayFailed, "")
 		return err
 	}
 	if infer == nil || !infer.Ready {
 		glog.Warningf(ctx, "[predict-pro] infer not ready deviceNoLen=%d reason=%s", len(deviceNo), inferReason(infer))
+		MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayIncomplete, inferReason(infer))
 		return nil
 	}
 	return WritePredictProFromInfer(ctx, deviceNo, infer)
+}
+
+// HandlePredictProRetrainDone 重训结束回调：成功则立刻再 infer，失败则保留展示。
+func HandlePredictProRetrainDone(ctx context.Context, deviceNo string, ok bool, reason string) error {
+	deviceNo = strings.TrimSpace(deviceNo)
+	if deviceNo == "" {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	if !ok {
+		MarkPredictProDisplayStatus(ctx, deviceNo, PredictProDisplayFailed, reason)
+		return nil
+	}
+	return RecomputePredictPro(ctx, deviceNo, false)
 }
 
 func inferReason(infer *predictionclient.InferResult) string {

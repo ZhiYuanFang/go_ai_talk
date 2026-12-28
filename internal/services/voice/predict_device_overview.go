@@ -56,6 +56,9 @@ type PredictDeviceOverview struct {
 	BasicEvents       []PredictImminentPendingItem   `json:"basicEvents"`
 	ProEvents         []PredictImminentPendingItem   `json:"proEvents"`
 	ProAlerts         []PredictProAlert              `json:"proAlerts"`
+	ProActiveEtas     []PredictActiveEtaItem         `json:"proActiveEtas"`
+	DisplayStatus     string                         `json:"displayStatus"`
+	DisplayMessage    string                         `json:"displayMessage"`
 	ML                PredictDeviceOverviewML        `json:"ml"`
 }
 
@@ -109,11 +112,13 @@ func LoadPredictDeviceOverview(ctx context.Context, deviceNo string) (*PredictDe
 	if err != nil {
 		return nil, err
 	}
-	pro, err := LoadPredictProImminentPending(ctx, deviceNo)
+	disp, err := LoadPredictProDisplay(ctx, deviceNo)
 	if err != nil {
 		return nil, err
 	}
-	alerts := LoadPredictProAlerts(ctx, deviceNo)
+	pro := disp.Events
+	alerts := disp.Alerts
+	etas := disp.ActiveEtas
 	if basic == nil {
 		basic = []PredictImminentPendingItem{}
 	}
@@ -122,6 +127,9 @@ func LoadPredictDeviceOverview(ctx context.Context, deviceNo string) (*PredictDe
 	}
 	if alerts == nil {
 		alerts = []PredictProAlert{}
+	}
+	if etas == nil {
+		etas = []PredictActiveEtaItem{}
 	}
 
 	rows, truncated, listErr := deviceclient.RemoteListBabyWxAccountsByDeviceNo(ctx, deviceNo)
@@ -150,6 +158,9 @@ func LoadPredictDeviceOverview(ctx context.Context, deviceNo string) (*PredictDe
 		BasicEvents:       basic,
 		ProEvents:         pro,
 		ProAlerts:         alerts,
+		ProActiveEtas:     etas,
+		DisplayStatus:     disp.DisplayStatus,
+		DisplayMessage:    disp.Message,
 		ML:                mapPredictMLStatus(st, stErr),
 	}, nil
 }

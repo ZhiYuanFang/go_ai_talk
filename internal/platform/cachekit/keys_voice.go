@@ -114,6 +114,12 @@ func PredictProAlertsKey(deviceNo string) (string, error) {
 	return Key(DomainVoice, "predict", "proalerts", strings.TrimSpace(deviceNo))
 }
 
+// PredictProDisplayKey Pro 展示快照 JSON（events/alerts/activeEtas/displayStatus/message）。
+// identifier=deviceNo。与推送权威键分离；CUD 不得删除本键。
+func PredictProDisplayKey(deviceNo string) (string, error) {
+	return Key(DomainVoice, "predict", "prodisplay", strings.TrimSpace(deviceNo))
+}
+
 // PredictRailChoiceKey 某 wx 当前预测轨选用 basic|pro；identifier=wxId。无记录默认 basic。
 func PredictRailChoiceKey(wxID int64) (string, error) {
 	return Key(DomainVoice, "predict", "rail", strconv.FormatInt(wxID, 10))

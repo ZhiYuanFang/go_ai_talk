@@ -1414,6 +1414,8 @@ device-service 另需 `XIAOZHI_MCP_SERVICE_URL`（如 `http://xiaozhi-mcp-servic
   }
   ```
   服务端已回 `X-Accel-Buffering: no`。**MUST NOT** 以全局 `proxy_buffering off` 作为本能力的默认部署方式。`/device/app/ws/history` 保持现网 WebSocket 反代，勿与 SSE location 混用。
+- **Pro 预测 SSE（路径级禁缓冲）**：`GET /device/app/sse/predict-pro` 与 `GET /device/admin/sse/predict-pro` 同为长连接；Nginx MUST 仅对这两条精确路径禁用响应缓冲，并与历史 SSE 条目并列。禁止把禁缓冲扩大到 `/device/api/predict/*` 短请求，也禁止以全局关缓冲作为唯一合规方式。
+- **Pro 重训完成回调（内部契约）**：`python-prediction` 在同网 `POST /voice/internal/api/predict/pro/retrain-done`，鉴权与 train/infer 相同（`X-Device-Gateway-Internal-Secret`）。App / Hub 公网网关 MUST NOT 登记该路径；Flutter 与浏览器 MUST NOT 直连 `python-prediction`。
 
 ### 环境隔离（MySQL / Redis / JWT）
 

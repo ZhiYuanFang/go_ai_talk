@@ -22,9 +22,13 @@ type DevicePredictProSnapshotGetReq struct {
 
 // DevicePredictProSnapshotGetRes Pro 快照。
 type DevicePredictProSnapshotGetRes struct {
-	Events     []PredictImminentPendingEventItem `json:"events"`
-	Alerts     []PredictProAlertItem             `json:"alerts"`
-	ActiveEtas []PredictActiveEtaItem            `json:"activeEtas"`
+	Events        []PredictImminentPendingEventItem `json:"events"`
+	Alerts        []PredictProAlertItem             `json:"alerts"`
+	ActiveEtas    []PredictActiveEtaItem            `json:"activeEtas"`
+	DisplayStatus string                            `json:"displayStatus"`
+	Message       string                            `json:"message"`
+	SampleCount   int                               `json:"sampleCount,omitempty"`
+	SampleGate    int                               `json:"sampleGate,omitempty"`
 }
 
 // PredictProAlertItem 结构化告警。
@@ -63,3 +67,27 @@ type VoiceInternalPredictProExpiryRollbackReq struct {
 
 // VoiceInternalPredictProExpiryRollbackRes 空。
 type VoiceInternalPredictProExpiryRollbackRes struct{}
+
+// VoiceInternalPredictProRetrainDoneReq prediction 后台重训结束回调。
+type VoiceInternalPredictProRetrainDoneReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/retrain-done" method:"post" tags:"voice" summary:"内部-Pro 重训完成"`
+	DeviceNo string `json:"deviceNo" v:"required"`
+	Ok       bool   `json:"ok"`
+	Reason   string `json:"reason"`
+}
+
+// VoiceInternalPredictProRetrainDoneRes 空。
+type VoiceInternalPredictProRetrainDoneRes struct{}
+
+// VoiceInternalPredictProSSEAuthReq gateway 只读判断某 wx 可否订阅 Pro SSE。
+type VoiceInternalPredictProSSEAuthReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/sse-auth" method:"get" tags:"voice" summary:"内部-Pro SSE 订阅资格"`
+	WxId     int64  `json:"wxId" in:"query" v:"required"`
+	DeviceNo string `json:"deviceNo" in:"query"`
+}
+
+// VoiceInternalPredictProSSEAuthRes 只读资格；不改写选用。
+type VoiceInternalPredictProSSEAuthRes struct {
+	Allowed bool   `json:"allowed"`
+	Rail    string `json:"rail"`
+}

@@ -56,13 +56,13 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 	if rail != voice.PredictRailPro {
 		return nil, gerror.NewCode(gcode.CodeNotAuthorized, "当前未选用 Pro 或权益无效")
 	}
-	list, err := voice.LoadPredictProImminentPending(ctx, deviceNo)
+	disp, err := voice.LoadPredictProDisplay(ctx, deviceNo)
 	if err != nil {
 		return nil, err
 	}
 	mergeRoots := predictProMergeRootIDs(ctx)
-	events := make([]v1.PredictImminentPendingEventItem, 0, len(list))
-	for _, it := range list {
+	events := make([]v1.PredictImminentPendingEventItem, 0, len(disp.Events))
+	for _, it := range disp.Events {
 		item := v1.PredictImminentPendingEventItem{
 			EventId: it.EventId, NextAt: it.NextAt, Title: it.Title,
 			ParentEventName: it.ParentEventName, ExpectKind: it.ExpectKind,
@@ -77,17 +77,12 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 		}
 		events = append(events, item)
 	}
-	rawAlerts := voice.LoadPredictProAlerts(ctx, deviceNo)
-	alerts := make([]v1.PredictProAlertItem, 0, len(rawAlerts))
-	for _, a := range rawAlerts {
+	alerts := make([]v1.PredictProAlertItem, 0, len(disp.Alerts))
+	for _, a := range disp.Alerts {
 		alerts = append(alerts, v1.PredictProAlertItem{Level: a.Level, EventId: a.EventId, Code: a.Code, Message: a.Message})
 	}
-	etaList, etaErr := voice.LoadPredictProActiveEta(ctx, deviceNo)
-	if etaErr != nil {
-		return nil, etaErr
-	}
-	activeEtas := make([]v1.PredictActiveEtaItem, 0, len(etaList))
-	for _, it := range etaList {
+	activeEtas := make([]v1.PredictActiveEtaItem, 0, len(disp.ActiveEtas))
+	for _, it := range disp.ActiveEtas {
 		activeEtas = append(activeEtas, v1.PredictActiveEtaItem{
 			RootEventId: it.RootEventId,
 			LeafEventId: it.LeafEventId,
@@ -97,7 +92,15 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 			ExpectEndAt: it.ExpectEndAt,
 		})
 	}
-	return &v1.DevicePredictProSnapshotGetRes{Events: events, Alerts: alerts, ActiveEtas: activeEtas}, nil
+	return &v1.DevicePredictProSnapshotGetRes{
+		Events:        events,
+		Alerts:        alerts,
+		ActiveEtas:    activeEtas,
+		DisplayStatus: disp.DisplayStatus,
+		Message:       disp.Message,
+		SampleCount:   disp.SampleCount,
+		SampleGate:    disp.SampleGate,
+	}, nil
 }
 
 // predictProMergeRootIDs 根且 mergePredict=1 且确有直接子。

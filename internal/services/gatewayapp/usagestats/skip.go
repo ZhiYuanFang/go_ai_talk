@@ -22,6 +22,9 @@ func ShouldSkipRecord(r *ghttp.Request) bool {
 	if strings.HasPrefix(path, "/device/admin/api/") {
 		return true
 	}
+	if strings.HasPrefix(path, "/device/admin/sse/") {
+		return true
+	}
 	if strings.HasPrefix(path, "/push/admin/api/") {
 		return true
 	}

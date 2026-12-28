@@ -137,6 +137,7 @@
             </div>
             <div class="hub-md-detail">
                 <h4 style="margin:0 0 6px;">Pro 版下次预测</h4>
+                <div id="predictOverviewDisplay" class="muted" style="margin:0 0 8px;line-height:1.6;">展示态：—</div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
@@ -168,6 +169,22 @@
                             </tr>
                         </thead>
                         <tbody id="predictOverviewAlertBody"></tbody>
+                    </table>
+                </div>
+                <h4 style="margin:14px 0 6px;">Pro 进行中 ETA</h4>
+                <div id="predictOverviewEtaEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
+                <div class="table-wrap scroll-max-20" id="predictOverviewEtaWrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>rootEventId</th>
+                                <th>leafEventId</th>
+                                <th>historyId</th>
+                                <th>title</th>
+                                <th>expectEndAt</th>
+                            </tr>
+                        </thead>
+                        <tbody id="predictOverviewEtaBody"></tbody>
                     </table>
                 </div>
             </div>
@@ -883,9 +900,30 @@
                 });
             }
             renderOverviewEvents(payload && payload.basicEvents, 'predictOverviewBasicBody', 'predictOverviewBasicEmpty', 'predictOverviewBasicWrap');
-            renderOverviewEvents(payload && payload.proEvents, 'predictOverviewProBody', 'predictOverviewProEmpty', 'predictOverviewProWrap');
-            document.getElementById('predictOverviewMl').innerHTML = overviewMlHtml(payload && payload.ml);
-            const alerts = (payload && Array.isArray(payload.proAlerts)) ? payload.proAlerts : [];
+            applyPredictProDisplayFrame(payload || {});
+        }
+
+        function displayStatusLabel(status){
+            const s = String(status || '').toLowerCase();
+            if(s === 'ready') return '就绪';
+            if(s === 'updating') return '更新中';
+            if(s === 'training') return '训练中';
+            if(s === 'retraining') return '重训中';
+            if(s === 'failed') return '失败';
+            if(s === 'incomplete') return '未完成';
+            return s || '未知';
+        }
+
+        function applyPredictProDisplayFrame(payload){
+            const statusEl = document.getElementById('predictOverviewDisplay');
+            const st = displayStatusLabel(payload && (payload.displayStatus || payload.display_status));
+            const msg = String((payload && (payload.displayMessage || payload.message)) || '').trim();
+            statusEl.textContent = '展示态：' + st + (msg ? ' · ' + msg : '');
+            renderOverviewEvents(payload && (payload.proEvents || payload.events), 'predictOverviewProBody', 'predictOverviewProEmpty', 'predictOverviewProWrap');
+            if(payload && payload.ml){
+                document.getElementById('predictOverviewMl').innerHTML = overviewMlHtml(payload.ml);
+            }
+            const alerts = (payload && Array.isArray(payload.proAlerts || payload.alerts)) ? (payload.proAlerts || payload.alerts) : [];
             const alertBody = document.getElementById('predictOverviewAlertBody');
             const alertEmpty = document.getElementById('predictOverviewAlertEmpty');
             const alertWrap = document.getElementById('predictOverviewAlertWrap');
@@ -906,6 +944,99 @@
                     alertBody.appendChild(tr);
                 });
             }
+            const etas = (payload && Array.isArray(payload.proActiveEtas || payload.activeEtas)) ? (payload.proActiveEtas || payload.activeEtas) : [];
+            const etaBody = document.getElementById('predictOverviewEtaBody');
+            const etaEmpty = document.getElementById('predictOverviewEtaEmpty');
+            const etaWrap = document.getElementById('predictOverviewEtaWrap');
+            if(etaBody && etaEmpty && etaWrap){
+                etaBody.innerHTML = '';
+                if(etas.length === 0){
+                    etaEmpty.style.display = 'block';
+                    etaWrap.style.display = 'none';
+                }else{
+                    etaEmpty.style.display = 'none';
+                    etaWrap.style.display = '';
+                    etas.forEach(function(it){
+                        const tr = document.createElement('tr');
+                        tr.innerHTML =
+                            '<td>' + escapeHtml(it.rootEventId) + '</td>' +
+                            '<td>' + escapeHtml(it.leafEventId) + '</td>' +
+                            '<td>' + escapeHtml(it.historyId) + '</td>' +
+                            '<td>' + escapeHtml(it.title) + '</td>' +
+                            cellWithUnix(it.expectEndAt);
+                        etaBody.appendChild(tr);
+                    });
+                }
+            }
+        }
+
+        let predictProSSEAbort = null;
+
+        function closePredictProSSE(){
+            if(predictProSSEAbort){
+                predictProSSEAbort.abort();
+                predictProSSEAbort = null;
+            }
+        }
+
+        async function connectPredictProSSE(){
+            closePredictProSSE();
+            if(!deviceNo) return;
+            const token = AdminCommon.getToken();
+            if(!token) return;
+            const ac = new AbortController();
+            predictProSSEAbort = ac;
+            try{
+                const res = await window.fetch('/device/admin/sse/predict-pro?deviceNo=' + encodeURIComponent(deviceNo), {
+                    headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+                    signal: ac.signal
+                });
+                if(!res.ok || !res.body){
+                    throw new Error('HTTP ' + res.status);
+                }
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buf = '';
+                let currentEvent = '';
+                while(true){
+                    const chunk = await reader.read();
+                    if(chunk.done) break;
+                    buf += decoder.decode(chunk.value, {stream: true});
+                    let idx;
+                    while((idx = buf.indexOf('\n')) !== -1){
+                        const raw = buf.slice(0, idx);
+                        buf = buf.slice(idx + 1);
+                        const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+                        if(line === ''){
+                            currentEvent = '';
+                            continue;
+                        }
+                        if(line.indexOf(':') === 0) continue;
+                        if(line.indexOf('event:') === 0){
+                            currentEvent = line.slice(6).trim();
+                            continue;
+                        }
+                        if(line.indexOf('data:') === 0){
+                            const data = line.slice(5).trim();
+                            if(!data) continue;
+                            if(currentEvent && currentEvent !== 'predict-pro' && currentEvent !== 'message') continue;
+                            try{
+                                const frame = JSON.parse(data);
+                                applyPredictProDisplayFrame(frame);
+                            }catch(parseErr){}
+                        }
+                    }
+                }
+            }catch(e){
+                if(e && e.name === 'AbortError') return;
+                document.getElementById('predictOverviewStatus').textContent =
+                    'Pro SSE 断开：' + ((e && e.message) || '未知错误');
+            }
+            if(predictProSSEAbort === ac && !ac.signal.aborted){
+                setTimeout(function(){
+                    if(predictProSSEAbort === ac) loadPredictOverview();
+                }, 1500);
+            }
         }
 
         async function loadPredictOverview(){
@@ -920,6 +1051,7 @@
             const payload = await api('/voice/admin/api/predict/device-overview?' + qs);
             renderPredictOverview(payload || {});
             statusEl.textContent = '已刷新 · ' + new Date().toLocaleString();
+            connectPredictProSSE();
         }
 
         let predictAccuracyState = { days: [], cards: [], selected: null };
@@ -1191,7 +1323,11 @@
             }
         }
 
+        window.addEventListener('pagehide', closePredictProSSE);
+        window.addEventListener('beforeunload', closePredictProSSE);
+
         async function boot(){
+            closePredictProSSE();
             if(!deviceNo){
                 meta.textContent = '未指定设备号';
                 babyNameInput.disabled = true;

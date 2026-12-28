@@ -191,6 +191,9 @@ func IsGatewayAdminAPIPath(path string) bool {
 	if strings.HasPrefix(path, "/device/admin/api/") {
 		return true
 	}
+	if strings.HasPrefix(path, "/device/admin/sse/") {
+		return true
+	}
 	if strings.HasPrefix(path, "/ucg/admin/api/") {
 		return true
 	}

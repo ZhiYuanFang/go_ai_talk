@@ -65,12 +65,68 @@ type laActiveEtaRow struct {
 	StartAt     int64  `json:"startAt,omitempty"`
 }
 
+// preserveProDisplayIfMissing 发版过渡：展示键缺失时先把当前推送键拷到展示快照，再作废推送键。
+func preserveProDisplayIfMissing(ctx context.Context, deviceNo string) {
+	dispKey, err := cachekit.PredictProDisplayKey(deviceNo)
+	if err != nil {
+		return
+	}
+	if val, ok, getErr := historyLACache.Get(ctx, dispKey); getErr == nil && ok && strings.TrimSpace(val) != "" {
+		return
+	}
+	events := []laPendingItem{}
+	if key, kerr := cachekit.PredictProImminentPendingKey(deviceNo); kerr == nil {
+		if val, ok, getErr := historyLACache.Get(ctx, key); getErr == nil && ok && strings.TrimSpace(val) != "" {
+			var list []laPendingItem
+			if json.Unmarshal([]byte(val), &list) == nil && list != nil {
+				events = list
+			}
+		}
+	}
+	etas := []laActiveEtaRow{}
+	if key, kerr := cachekit.PredictProActiveEtaKey(deviceNo); kerr == nil {
+		if val, ok, getErr := historyLACache.Get(ctx, key); getErr == nil && ok && strings.TrimSpace(val) != "" {
+			var list []laActiveEtaRow
+			if json.Unmarshal([]byte(val), &list) == nil && list != nil {
+				etas = list
+			}
+		}
+	}
+	alerts := []map[string]interface{}{}
+	if key, kerr := cachekit.PredictProAlertsKey(deviceNo); kerr == nil {
+		if val, ok, getErr := historyLACache.Get(ctx, key); getErr == nil && ok && strings.TrimSpace(val) != "" {
+			var list []map[string]interface{}
+			if json.Unmarshal([]byte(val), &list) == nil && list != nil {
+				alerts = list
+			}
+		}
+	}
+	if len(events) == 0 && len(etas) == 0 {
+		return
+	}
+	raw, merr := json.Marshal(map[string]interface{}{
+		"events":        events,
+		"alerts":        alerts,
+		"activeEtas":    etas,
+		"displayStatus": "updating",
+		"message":       "正在根据新记录更新预测，当前数字仍可参考",
+	})
+	if merr != nil {
+		return
+	}
+	if setErr := historyLACache.Set(ctx, dispKey, string(raw)); setErr != nil {
+		glog.Warningf(ctx, "[history-la] preserve display failed deviceNoLen=%d err=%v", len(deviceNo), setErr)
+	}
+}
+
 // invalidateImminentPending 删除宝宝基础与 Pro imminent，并作废 Pro active-eta（作废旧日程）。
+// MUST 保留 Pro 展示快照。
 func invalidateImminentPending(ctx context.Context, deviceNo string) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
 		return
 	}
+	preserveProDisplayIfMissing(ctx, deviceNo)
 	pendingKey, keyErr := cachekit.PredictImminentPendingKey(deviceNo)
 	if keyErr != nil {
 		glog.Warningf(ctx, "[history-la] pending_key_err deviceNoLen=%d err=%v", len(deviceNo), keyErr)
@@ -354,6 +410,11 @@ func loadLAPending(ctx context.Context, deviceNo string) []laPendingItem {
 }
 
 func loadLAPendingForRail(ctx context.Context, deviceNo, rail string) []laPendingItem {
+	if strings.TrimSpace(rail) == "pro" {
+		if disp, ok := loadLAProDisplay(ctx, deviceNo); ok {
+			return disp.Events
+		}
+	}
 	var key string
 	var err error
 	if strings.TrimSpace(rail) == "pro" {
@@ -374,6 +435,28 @@ func loadLAPendingForRail(ctx context.Context, deviceNo, rail string) []laPendin
 		return nil
 	}
 	return list
+}
+
+type laProDisplay struct {
+	Events     []laPendingItem  `json:"events"`
+	ActiveEtas []laActiveEtaRow `json:"activeEtas"`
+}
+
+func loadLAProDisplay(ctx context.Context, deviceNo string) (laProDisplay, bool) {
+	var out laProDisplay
+	key, err := cachekit.PredictProDisplayKey(deviceNo)
+	if err != nil {
+		return out, false
+	}
+	val, ok, getErr := historyLACache.Get(ctx, key)
+	if getErr != nil || !ok || strings.TrimSpace(val) == "" {
+		return out, false
+	}
+	if json.Unmarshal([]byte(val), &out) != nil {
+		glog.Warningf(ctx, "[history-la] display corrupt deviceNoLen=%d", len(deviceNo))
+		return out, false
+	}
+	return out, true
 }
 
 // listOpenHistories 列出设备全部未闭合（end_time=0）history 行。
@@ -404,6 +487,11 @@ func loadActiveEtaExpectMap(ctx context.Context, deviceNo string) map[int64]int6
 }
 
 func loadActiveEtaExpectMapForRail(ctx context.Context, deviceNo, rail string) map[int64]int64 {
+	if strings.TrimSpace(rail) == "pro" {
+		if disp, ok := loadLAProDisplay(ctx, deviceNo); ok {
+			return etaExpectMapFromRows(disp.ActiveEtas)
+		}
+	}
 	var key string
 	var err error
 	if strings.TrimSpace(rail) == "pro" {
@@ -423,6 +511,10 @@ func loadActiveEtaExpectMapForRail(ctx context.Context, deviceNo, rail string) m
 		glog.Warningf(ctx, "[history-la] active_eta corrupt deviceNoLen=%d", len(deviceNo))
 		return nil
 	}
+	return etaExpectMapFromRows(rows)
+}
+
+func etaExpectMapFromRows(rows []laActiveEtaRow) map[int64]int64 {
 	m := make(map[int64]int64, len(rows))
 	for _, row := range rows {
 		hid, perr := strconv.ParseInt(strings.TrimSpace(row.HistoryId), 10, 64)

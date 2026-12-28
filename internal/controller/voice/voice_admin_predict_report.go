@@ -147,12 +147,26 @@ func (c *VoiceAdminPredictReportCtrl) DeviceOverviewGet(ctx context.Context, req
 			Message: it.Message,
 		})
 	}
+	etas := make([]v1.PredictActiveEtaItem, 0, len(ov.ProActiveEtas))
+	for _, it := range ov.ProActiveEtas {
+		etas = append(etas, v1.PredictActiveEtaItem{
+			RootEventId: it.RootEventId,
+			LeafEventId: it.LeafEventId,
+			HistoryId:   it.HistoryId,
+			Title:       it.Title,
+			StartAt:     it.StartAt,
+			ExpectEndAt: it.ExpectEndAt,
+		})
+	}
 	return &v1.VoiceAdminPredictDeviceOverviewGetRes{
 		Accounts:          accounts,
 		AccountsTruncated: ov.AccountsTruncated,
 		BasicEvents:       mapAdminPredictEvents(ov.BasicEvents),
 		ProEvents:         mapAdminPredictEvents(ov.ProEvents),
 		ProAlerts:         alerts,
+		ProActiveEtas:     etas,
+		DisplayStatus:     ov.DisplayStatus,
+		DisplayMessage:    ov.DisplayMessage,
 		ML: v1.VoiceAdminPredictDeviceOverviewML{
 			State:                ov.ML.State,
 			Reason:               ov.ML.Reason,

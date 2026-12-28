@@ -4,6 +4,7 @@ package voice
 import (
 	"context"
 	"strings"
+	"time"
 
 	cashclient "hello/internal/clients/cash"
 	deviceclient "hello/internal/clients/device"
@@ -173,5 +174,26 @@ func PutPredictRail(ctx context.Context, wxID int64, deviceNo, rail string) (str
 		refreshUnifiedLiveActivity(ctx, deviceNo)
 		catchUpImminentForWx(ctx, deviceNo, wxID, rail)
 	}
+	if rail == PredictRailPro && prev != PredictRailPro && PredictProPushAndDisplayEmpty(ctx, deviceNo) {
+		startPredictProCatchUpInfer(deviceNo, wxID)
+	}
 	return rail, nil
+}
+
+// startPredictProCatchUpInfer 切到 Pro 且结果为空时一次性后台训推；非 ticker。
+func startPredictProCatchUpInfer(deviceNo string, wxID int64) {
+	deviceNo = strings.TrimSpace(deviceNo)
+	if deviceNo == "" || wxID <= 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		if err := EnsurePredictProModel(ctx, deviceNo); err != nil {
+			glog.Warningf(ctx, "[predict-rail] catchup infer failed deviceNoLen=%d wxId=%d err=%v", len(deviceNo), wxID, err)
+			return
+		}
+		refreshUnifiedLiveActivity(ctx, deviceNo)
+		catchUpImminentForWx(ctx, deviceNo, wxID, PredictRailPro)
+	}()
 }

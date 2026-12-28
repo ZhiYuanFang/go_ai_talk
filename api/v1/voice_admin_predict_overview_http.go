@@ -50,5 +50,8 @@ type VoiceAdminPredictDeviceOverviewGetRes struct {
 	BasicEvents       []PredictImminentPendingEventItem        `json:"basicEvents"`
 	ProEvents         []PredictImminentPendingEventItem        `json:"proEvents"`
 	ProAlerts         []VoiceAdminPredictDeviceOverviewAlert   `json:"proAlerts"`
+	ProActiveEtas     []PredictActiveEtaItem                   `json:"proActiveEtas"`
+	DisplayStatus     string                                   `json:"displayStatus"`
+	DisplayMessage    string                                   `json:"displayMessage"`
 	ML                VoiceAdminPredictDeviceOverviewML        `json:"ml"`
 }

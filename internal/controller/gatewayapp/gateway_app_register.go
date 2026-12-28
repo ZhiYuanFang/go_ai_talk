@@ -66,6 +66,8 @@ func RegisterGatewayAppHTTP(s *ghttp.Server) {
 
 	s.BindHandler("/device/app/ws/history", gatewayAppHistoryWS)
 	s.BindHandler("GET:/device/app/sse/history", gatewayAppHistorySSE)
+	s.BindHandler("GET:/device/app/sse/predict-pro", gatewayAppPredictProSSE)
+	s.BindHandler("GET:/device/admin/sse/predict-pro", gatewayAppAdminPredictProSSE)
 	s.BindHandler("GET:/device/merchant/sse/babies", gatewayAppMerchantSSE)
 
 	s.Group("/", func(group *ghttp.RouterGroup) {

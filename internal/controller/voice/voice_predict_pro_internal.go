@@ -48,3 +48,25 @@ func (c *VoicePredictProInternalCtrl) ExpiryRollback(ctx context.Context, req *v
 	voice.ApplyPredictProExpiryRollback(ctx, deviceNo, req.WxId)
 	return &v1.VoiceInternalPredictProExpiryRollbackRes{}, nil
 }
+
+// RetrainDone POST /voice/internal/api/predict/pro/retrain-done
+func (c *VoicePredictProInternalCtrl) RetrainDone(ctx context.Context, req *v1.VoiceInternalPredictProRetrainDoneReq) (*v1.VoiceInternalPredictProRetrainDoneRes, error) {
+	_ = c
+	if err := voice.HandlePredictProRetrainDone(ctx, strings.TrimSpace(req.DeviceNo), req.Ok, req.Reason); err != nil {
+		return nil, err
+	}
+	return &v1.VoiceInternalPredictProRetrainDoneRes{}, nil
+}
+
+// SSEAuth GET /voice/internal/api/predict/pro/sse-auth
+func (c *VoicePredictProInternalCtrl) SSEAuth(ctx context.Context, req *v1.VoiceInternalPredictProSSEAuthReq) (*v1.VoiceInternalPredictProSSEAuthRes, error) {
+	_ = c
+	if req.WxId <= 0 {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "wxId 不能为空")
+	}
+	rail, _ := voice.PeekEffectivePredictRail(ctx, req.WxId)
+	return &v1.VoiceInternalPredictProSSEAuthRes{
+		Allowed: rail == voice.PredictRailPro,
+		Rail:    rail,
+	}, nil
+}
