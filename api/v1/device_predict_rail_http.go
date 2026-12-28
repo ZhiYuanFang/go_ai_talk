@@ -91,3 +91,24 @@ type VoiceInternalPredictProSSEAuthRes struct {
 	Allowed bool   `json:"allowed"`
 	Rail    string `json:"rail"`
 }
+
+// VoiceInternalPredictProDeviceBindingReq 只读：宝宝是否仍有有效 Pro 绑定。
+type VoiceInternalPredictProDeviceBindingReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/device-binding" method:"get" tags:"voice" summary:"内部-宝宝 Pro 绑定"`
+	DeviceNo string `json:"deviceNo" in:"query" v:"required"`
+}
+
+// VoiceInternalPredictProDeviceBindingRes 只读绑定结果。
+type VoiceInternalPredictProDeviceBindingRes struct {
+	Bound bool `json:"bound"`
+}
+
+// VoiceInternalPredictProAfterWriteReq Python 写回后只补发，不写 Pro 键。
+type VoiceInternalPredictProAfterWriteReq struct {
+	g.Meta   `path:"/voice/internal/api/predict/pro/after-write" method:"post" tags:"voice" summary:"内部-Pro 写回后补发"`
+	DeviceNo string `json:"deviceNo" v:"required"`
+	WxId     int64  `json:"wxId"`
+}
+
+// VoiceInternalPredictProAfterWriteRes 空。
+type VoiceInternalPredictProAfterWriteRes struct{}

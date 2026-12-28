@@ -14,6 +14,7 @@ import (
 	"time"
 
 	deviceclient "hello/internal/clients/device"
+	predictionclient "hello/internal/clients/prediction"
 	pushclient "hello/internal/clients/push"
 	voiceclient "hello/internal/clients/voice"
 	"hello/internal/dao"
@@ -108,8 +109,8 @@ func preserveProDisplayIfMissing(ctx context.Context, deviceNo string) {
 		"events":        events,
 		"alerts":        alerts,
 		"activeEtas":    etas,
-		"displayStatus": "updating",
-		"message":       "正在根据新记录更新预测，当前数字仍可参考",
+		"displayStatus": "ready",
+		"message":       "预测已更新",
 	})
 	if merr != nil {
 		return
@@ -153,16 +154,25 @@ func invalidateImminentPending(ctx context.Context, deviceNo string) {
 }
 
 // afterHistoryMutationLiveActivity history CUD 成功后：立刻作废双轨 imminent，不 Refresh。
-// 有有效 Pro 绑定时由 voice 立即 infer 并在回写成功后 Refresh；此处 MUST NOT 等待重训。
+// 有有效 Pro 绑定时异步通知 Python 覆盖；此处 MUST NOT 等待 Python 写回。
 func afterHistoryMutationLiveActivity(ctx context.Context, deviceNo string) {
-	afterHistoryMutationLiveActivityCreated(ctx, deviceNo, false)
+	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "update", false)
 }
 
 func afterHistoryMutationLiveActivityCreated(ctx context.Context, deviceNo string, createdNonAppointment bool) {
+	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "create", createdNonAppointment)
+}
+
+func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool) {
 	invalidateImminentPending(ctx, deviceNo)
-	if err := voiceclient.RecomputePredictPro(ctx, deviceNo, createdNonAppointment); err != nil {
-		glog.Warningf(ctx, "[history-la] pro_recompute_err deviceNoLen=%d err=%v", len(deviceNo), err)
+	if !voiceclient.DeviceHasActivePredictProBinding(ctx, deviceNo) {
+		return
 	}
+	predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
+		DeviceNo:              strings.TrimSpace(deviceNo),
+		Mutation:              strings.TrimSpace(mutation),
+		CreatedNonAppointment: createdNonAppointment,
+	})
 }
 
 // ScheduleRefreshBabyLiveActivity 同 deviceNo trailing 300ms 合并后再投影。

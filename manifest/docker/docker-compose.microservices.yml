@@ -263,6 +263,7 @@ services:
       UCG_SERVICE_URL: "http://ucg-service:9804"
       HISTORY_SERVICE_URL: "${HISTORY_SERVICE_URL:-http://history-service:9801}"
       VOICE_SERVICE_URL: "http://voice-service:9802"
+      PYTHON_PREDICTION_URL: "${PYTHON_PREDICTION_URL:-http://python-prediction:8001}"
       DEVICE_GATEWAY_INTERNAL_SECRET: "${DEVICE_GATEWAY_INTERNAL_SECRET:-gateway-internal-change-me}"
       CASH_ALIPAY_APP_ID: "${CASH_ALIPAY_APP_ID:-}"
       CASH_ALIPAY_PRIVATE_KEY: "${CASH_ALIPAY_PRIVATE_KEY:-}"

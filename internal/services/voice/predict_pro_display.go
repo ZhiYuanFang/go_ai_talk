@@ -1,4 +1,4 @@
-// Pro 展示快照：页面/Hub/锁屏读本键；推送对账仍读 propending / proactiveeta。
+// Pro 展示快照：页面/Hub/锁屏只读本键；数字与展示态由 python-prediction 写入。
 package voice
 
 import (
@@ -7,9 +7,6 @@ import (
 	"strings"
 
 	"hello/internal/platform/cachekit"
-	"hello/internal/platform/redismsgkit"
-
-	"github.com/gogf/gf/v2/os/glog"
 )
 
 const (
@@ -126,58 +123,7 @@ func LoadPredictProDisplay(ctx context.Context, deviceNo string) (PredictProDisp
 	return normalizePredictProDisplay(out), nil
 }
 
-func savePredictProDisplay(ctx context.Context, deviceNo string, d PredictProDisplay) error {
-	key, err := cachekit.PredictProDisplayKey(deviceNo)
-	if err != nil {
-		return err
-	}
-	d = normalizePredictProDisplay(d)
-	if err := writeJSONKey(ctx, key, d); err != nil {
-		return err
-	}
-	publishPredictProDisplay(ctx, deviceNo, d)
-	return nil
-}
-
-// MarkPredictProDisplayStatus 保留上一份数字，只改展示态并通知。
-func MarkPredictProDisplayStatus(ctx context.Context, deviceNo, status, reason string) {
-	deviceNo = strings.TrimSpace(deviceNo)
-	if deviceNo == "" {
-		return
-	}
-	cur, err := LoadPredictProDisplay(ctx, deviceNo)
-	if err != nil {
-		glog.Warningf(ctx, "[predict-pro] load display failed deviceNoLen=%d err=%v", len(deviceNo), err)
-		cur = emptyPredictProDisplay()
-	}
-	cur.DisplayStatus = strings.TrimSpace(status)
-	cur.Message = predictProDisplayMessage(cur.DisplayStatus, reason)
-	if err := savePredictProDisplay(ctx, deviceNo, cur); err != nil {
-		glog.Warningf(ctx, "[predict-pro] save display status failed deviceNoLen=%d err=%v", len(deviceNo), err)
-	}
-}
-
-func publishPredictProDisplay(ctx context.Context, deviceNo string, d PredictProDisplay) {
-	payload := map[string]interface{}{
-		"deviceNo":      deviceNo,
-		"events":        d.Events,
-		"alerts":        d.Alerts,
-		"activeEtas":    d.ActiveEtas,
-		"displayStatus": d.DisplayStatus,
-		"message":       d.Message,
-		"sampleCount":   d.SampleCount,
-		"sampleGate":    d.SampleGate,
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	if err := redismsgkit.DefaultPublisher().Publish(ctx, redismsgkit.ChannelAppPredictProNotify, string(raw)); err != nil {
-		glog.Warningf(ctx, "[predict-pro] publish display failed deviceNoLen=%d err=%v", len(deviceNo), err)
-	}
-}
-
-// PredictProPushAndDisplayEmpty 切轨异步补 infer 的空结果判定。
+// PredictProPushAndDisplayEmpty 切轨补算的空结果判定。
 func PredictProPushAndDisplayEmpty(ctx context.Context, deviceNo string) bool {
 	pending, err := LoadPredictProImminentPending(ctx, deviceNo)
 	if err != nil {

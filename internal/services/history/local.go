@@ -586,7 +586,7 @@ func DeleteDeviceHistory(ctx context.Context, id int64, deviceNo string) error {
 			"deviceNo": deviceNo,
 		})
 		// 删除后：仅 Del pending；LA 等预测 PUT / 到点。
-		afterHistoryMutationLiveActivity(ctx, deviceNo)
+		afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "delete", false)
 	}
 	return err
 }

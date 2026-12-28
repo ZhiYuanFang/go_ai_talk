@@ -181,7 +181,45 @@ func Train(ctx context.Context, deviceNo string) (*TrainResult, error) {
 	return &out, nil
 }
 
+// DeliverNotify Pro 学习送达通知载荷。
+type DeliverNotify struct {
+	DeviceNo              string
+	Mutation              string
+	CreatedNonAppointment bool
+	WxID                  int64
+}
+
+// NotifyDeliver 通知 python-prediction 学习推理并权威写 Pro Redis。调用方通常异步触发。
+func NotifyDeliver(ctx context.Context, n DeliverNotify) error {
+	dn := strings.TrimSpace(n.DeviceNo)
+	if dn == "" {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	payload := map[string]interface{}{
+		"deviceNo":              dn,
+		"mutation":              strings.TrimSpace(n.Mutation),
+		"createdNonAppointment": n.CreatedNonAppointment,
+	}
+	if n.WxID > 0 {
+		payload["wxId"] = n.WxID
+	}
+	_, err := postJSON(ctx, "/v1/internal/deliver", payload, 120*time.Second)
+	return err
+}
+
+// NotifyDeliverAsync fire-and-forget 通知 Python；失败只打日志，不阻断调用方。
+func NotifyDeliverAsync(n DeliverNotify) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		if err := NotifyDeliver(ctx, n); err != nil {
+			glog.Warningf(ctx, "[clients/prediction] deliver notify failed deviceNoLen=%d err=%v", len(strings.TrimSpace(n.DeviceNo)), err)
+		}
+	}()
+}
+
 // Infer 按各预测桶当时最近至多 30 条非预约推理。createdNonAppointment 仅新建非预约时为 true。
+// 本方法只取 JSON，不写 Redis；业务送达走 NotifyDeliver。
 func Infer(ctx context.Context, deviceNo string, createdNonAppointment bool) (*InferResult, error) {
 	body, err := postJSON(ctx, "/v1/internal/infer", map[string]interface{}{
 		"deviceNo":              strings.TrimSpace(deviceNo),

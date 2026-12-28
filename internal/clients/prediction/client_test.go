@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestStatusDistinguishesTrainedUntrainedUnreachable(t *testing.T) {
@@ -63,5 +65,62 @@ func TestStatusDistinguishesTrainedUntrainedUnreachable(t *testing.T) {
 	t.Setenv("PYTHON_PREDICTION_URL", "http://127.0.0.1:1")
 	if _, err := Status(context.Background(), "trained-baby"); err == nil {
 		t.Fatal("unreachable prediction 须返回错误")
+	}
+}
+
+func TestNotifyDeliverPostsInternalDeliver(t *testing.T) {
+	var gotPath, gotSecret, gotBody string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/internal/deliver", func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotSecret = r.Header.Get("X-Device-Gateway-Internal-Secret")
+		buf := make([]byte, 1024)
+		n, _ := r.Body.Read(buf)
+		gotBody = string(buf[:n])
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+	t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "deliver-secret")
+	if err := NotifyDeliver(context.Background(), DeliverNotify{
+		DeviceNo:              "baby-a",
+		Mutation:              "create",
+		CreatedNonAppointment: true,
+		WxID:                  9,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/internal/deliver" || gotSecret != "deliver-secret" {
+		t.Fatalf("path=%s secret=%s", gotPath, gotSecret)
+	}
+	if !strings.Contains(gotBody, `"mutation":"create"`) || !strings.Contains(gotBody, `"wxId":9`) {
+		t.Fatalf("body=%s", gotBody)
+	}
+}
+
+func TestNotifyDeliverAsyncDoesNotBlockCaller(t *testing.T) {
+	started := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/internal/deliver", func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		time.Sleep(400 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+	t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "deliver-secret")
+	begin := time.Now()
+	NotifyDeliverAsync(DeliverNotify{DeviceNo: "baby-a", Mutation: "ensure"})
+	if time.Since(begin) > 200*time.Millisecond {
+		t.Fatal("NotifyDeliverAsync 不得阻塞调用方")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("异步通知未发出")
 	}
 }

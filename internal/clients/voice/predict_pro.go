@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +17,35 @@ import (
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/glog"
 )
+
+func voiceInternalGET(ctx context.Context, path string) ([]byte, error) {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("VOICE_SERVICE_URL")), "/")
+	if base == "" {
+		return nil, gerror.NewCode(gcode.CodeInternalError, "未配置 VOICE_SERVICE_URL")
+	}
+	secret := strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
+	if secret == "" {
+		return nil, gerror.NewCode(gcode.CodeInternalError, "未配置 DEVICE_GATEWAY_INTERNAL_SECRET")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(httpmeta.HeaderDeviceGatewayInternalSecret, secret)
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		glog.Warningf(ctx, "[clients/voice] %s 调用失败 err=%v", path, err)
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode != http.StatusOK {
+		glog.Warningf(ctx, "[clients/voice] %s HTTP=%d body=%s", path, resp.StatusCode, string(body))
+		return nil, gerror.NewCode(gcode.CodeInternalError, "voice Pro 只读查询失败")
+	}
+	return body, nil
+}
 
 func voiceInternalPOST(ctx context.Context, path string, payload interface{}) error {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("VOICE_SERVICE_URL")), "/")
@@ -48,19 +78,35 @@ func voiceInternalPOST(ctx context.Context, path string, payload interface{}) er
 	return nil
 }
 
-// RecomputePredictPro CUD 后通知 voice 按各预测桶最近至多 30 条非预约 infer 并回写 Pro 待办。
-func RecomputePredictPro(ctx context.Context, deviceNo string, createdNonAppointment bool) error {
-	return voiceInternalPOST(ctx, "/voice/internal/api/predict/pro/recompute", map[string]interface{}{
-		"deviceNo":              strings.TrimSpace(deviceNo),
-		"createdNonAppointment": createdNonAppointment,
-	})
-}
-
-// EnsurePredictProModel 开通成功后若无模型则首训并写 Pro 待办；不改选用。
-func EnsurePredictProModel(ctx context.Context, deviceNo string) error {
-	return voiceInternalPOST(ctx, "/voice/internal/api/predict/pro/ensure", map[string]string{
-		"deviceNo": strings.TrimSpace(deviceNo),
-	})
+// DeviceHasActivePredictProBinding 只读：该宝宝是否仍有有效 Pro 绑定。
+func DeviceHasActivePredictProBinding(ctx context.Context, deviceNo string) bool {
+	dn := strings.TrimSpace(deviceNo)
+	if dn == "" {
+		return false
+	}
+	body, err := voiceInternalGET(ctx, "/voice/internal/api/predict/pro/device-binding?deviceNo="+url.QueryEscape(dn))
+	if err != nil {
+		return false
+	}
+	var env struct {
+		Code int `json:"code"`
+		Data struct {
+			Bound bool `json:"bound"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) != nil {
+		var flat struct {
+			Bound bool `json:"bound"`
+		}
+		if json.Unmarshal(body, &flat) != nil {
+			return false
+		}
+		return flat.Bound
+	}
+	if env.Code != 0 {
+		return false
+	}
+	return env.Data.Bound
 }
 
 // NotifyPredictProExpiryRollback history 发现 Pro 失效后通知 voice Refresh 并按基础轨补发。

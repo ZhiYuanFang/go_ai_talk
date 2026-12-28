@@ -19,25 +19,21 @@ func NewVoicePredictProInternalCtrl() *VoicePredictProInternalCtrl {
 	return &VoicePredictProInternalCtrl{}
 }
 
-// Recompute POST /voice/internal/api/predict/pro/recompute
+// Recompute POST /voice/internal/api/predict/pro/recompute — 仅通知 Python，不写 Pro 键。
 func (c *VoicePredictProInternalCtrl) Recompute(ctx context.Context, req *v1.VoiceInternalPredictProRecomputeReq) (*v1.VoiceInternalPredictProRecomputeRes, error) {
 	_ = c
-	if err := voice.RecomputePredictPro(ctx, strings.TrimSpace(req.DeviceNo), req.CreatedNonAppointment); err != nil {
-		return nil, err
-	}
+	voice.NotifyPredictProRecompute(ctx, strings.TrimSpace(req.DeviceNo), req.CreatedNonAppointment)
 	return &v1.VoiceInternalPredictProRecomputeRes{}, nil
 }
 
-// Ensure POST /voice/internal/api/predict/pro/ensure
+// Ensure POST /voice/internal/api/predict/pro/ensure — 仅通知 Python 首训送达。
 func (c *VoicePredictProInternalCtrl) Ensure(ctx context.Context, req *v1.VoiceInternalPredictProEnsureReq) (*v1.VoiceInternalPredictProEnsureRes, error) {
 	_ = c
 	deviceNo := strings.TrimSpace(req.DeviceNo)
 	if deviceNo == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
-	if err := voice.EnsurePredictProModel(ctx, deviceNo); err != nil {
-		return nil, err
-	}
+	voice.NotifyPredictProDeliver(ctx, deviceNo, "ensure", false, 0)
 	return &v1.VoiceInternalPredictProEnsureRes{}, nil
 }
 
@@ -49,13 +45,26 @@ func (c *VoicePredictProInternalCtrl) ExpiryRollback(ctx context.Context, req *v
 	return &v1.VoiceInternalPredictProExpiryRollbackRes{}, nil
 }
 
-// RetrainDone POST /voice/internal/api/predict/pro/retrain-done
+// RetrainDone POST /voice/internal/api/predict/pro/retrain-done — 不再由 Go infer 回写。
 func (c *VoicePredictProInternalCtrl) RetrainDone(ctx context.Context, req *v1.VoiceInternalPredictProRetrainDoneReq) (*v1.VoiceInternalPredictProRetrainDoneRes, error) {
 	_ = c
-	if err := voice.HandlePredictProRetrainDone(ctx, strings.TrimSpace(req.DeviceNo), req.Ok, req.Reason); err != nil {
-		return nil, err
-	}
+	_ = req
 	return &v1.VoiceInternalPredictProRetrainDoneRes{}, nil
+}
+
+// DeviceBinding GET /voice/internal/api/predict/pro/device-binding
+func (c *VoicePredictProInternalCtrl) DeviceBinding(ctx context.Context, req *v1.VoiceInternalPredictProDeviceBindingReq) (*v1.VoiceInternalPredictProDeviceBindingRes, error) {
+	_ = c
+	return &v1.VoiceInternalPredictProDeviceBindingRes{
+		Bound: voice.DeviceHasActivePredictProBinding(ctx, strings.TrimSpace(req.DeviceNo)),
+	}, nil
+}
+
+// AfterWrite POST /voice/internal/api/predict/pro/after-write
+func (c *VoicePredictProInternalCtrl) AfterWrite(ctx context.Context, req *v1.VoiceInternalPredictProAfterWriteReq) (*v1.VoiceInternalPredictProAfterWriteRes, error) {
+	_ = c
+	voice.ApplyPredictProAfterWrite(ctx, strings.TrimSpace(req.DeviceNo), req.WxId)
+	return &v1.VoiceInternalPredictProAfterWriteRes{}, nil
 }
 
 // SSEAuth GET /voice/internal/api/predict/pro/sse-auth
