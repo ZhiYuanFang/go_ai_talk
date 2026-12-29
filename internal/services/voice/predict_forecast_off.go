@@ -15,7 +15,7 @@ import (
 	"github.com/gogf/gf/v2/os/glog"
 )
 
-// LoadPredictForecastOffIDs 读取关闭推演根集合。键缺失或无法解析时视为空集合（全部开启）。
+// LoadPredictForecastOffIDs 读取关闭推演根集合。键缺失、无法解析或读取失败时视为空集合（全部开启）。
 func LoadPredictForecastOffIDs(ctx context.Context, deviceNo string) ([]int64, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
@@ -27,7 +27,9 @@ func LoadPredictForecastOffIDs(ctx context.Context, deviceNo string) ([]int64, e
 	}
 	val, ok, getErr := predictImminentCache.Get(ctx, key)
 	if getErr != nil {
-		return nil, gerror.WrapCode(gcode.CodeInternalError, getErr, "读取关闭推演集合失败")
+		// 读失败按全开继续写回，避免关闭集合抖动卡住展示与 pending。
+		glog.Warningf(ctx, "[predict-forecast-off] get failed, treat as all-on deviceNoLen=%d err=%v", len(deviceNo), getErr)
+		return []int64{}, nil
 	}
 	if !ok || strings.TrimSpace(val) == "" {
 		return []int64{}, nil

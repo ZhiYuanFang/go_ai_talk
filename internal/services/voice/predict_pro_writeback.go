@@ -307,6 +307,21 @@ func pendingFromDisplay(items []PredictImminentPendingItem) []PredictImminentPen
 	return out
 }
 
+// filterClosedForecastPending 推送待办去掉关闭根及其子桶；展示结果不过滤。
+func filterClosedForecastPending(items []PredictImminentPendingItem, closed map[int64]struct{}, cat predictProCatalog) []PredictImminentPendingItem {
+	if len(closed) == 0 {
+		return items
+	}
+	out := make([]PredictImminentPendingItem, 0, len(items))
+	for _, it := range items {
+		if forecastClosed(it.EventId, closed, cat) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 func appendMissedTip(tips []int64, oldNextAt int64) []int64 {
 	if oldNextAt <= 0 {
 		return tips
@@ -493,9 +508,9 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 
 	closedIDs, ferr := LoadPredictForecastOffIDs(ctx, deviceNo)
 	if ferr != nil {
-		glog.Warningf(ctx, "[predict-pro] forecast-off unreadable deviceNoLen=%d err=%v", len(deviceNo), ferr)
-		markPredictProDisplayFail(ctx, deviceNo, PredictProDisplayFailed, "", PredictProFailForecastOffUnreadable, ferr.Error())
-		return
+		// 仅 deviceNo 非法等参数错误会走到这里；按全开继续，不卡写回。
+		glog.Warningf(ctx, "[predict-pro] forecast-off load failed, treat as all-on deviceNoLen=%d err=%v", len(deviceNo), ferr)
+		closedIDs = nil
 	}
 	closed := map[int64]struct{}{}
 	for _, id := range closedIDs {
@@ -514,9 +529,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		if ev.EventId <= 0 || ev.NextAt <= 0 {
 			continue
 		}
-		if forecastClosed(ev.EventId, closed, cat) {
-			continue
-		}
+		// 关闭根仍进入展示裁定，便于重新打开后立刻显示。
 		pyByID[ev.EventId] = fromPythonEvent(ev, cat)
 	}
 
@@ -531,9 +544,6 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			return
 		}
 		seen[eventID] = struct{}{}
-		if forecastClosed(eventID, closed, cat) {
-			return
-		}
 		old, hasOld := oldByID[eventID]
 		var neu *PredictImminentPendingItem
 		if item, ok := pyByID[eventID]; ok {
@@ -561,9 +571,6 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		consider(id)
 	}
 	for _, eid := range cat.appointmentIDs() {
-		if forecastClosed(eid, closed, cat) {
-			continue
-		}
 		nextAt := fetchAppointmentNextAt(ctx, deviceNo, eid)
 		if nextAt <= 0 {
 			if old, ok := oldByID[eid]; ok && old.NextAt > 0 {
@@ -597,7 +604,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		})
 	}
 	alerts := buildPredictProAlerts(displayEvents, now)
-	pending := pendingFromDisplay(displayEvents)
+	pending := filterClosedForecastPending(pendingFromDisplay(displayEvents), closed, cat)
 
 	if pendingKey, kerr := cachekit.PredictProImminentPendingKey(deviceNo); kerr == nil {
 		if len(pending) == 0 {

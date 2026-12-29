@@ -464,11 +464,7 @@ func loadLAPending(ctx context.Context, deviceNo string) []laPendingItem {
 }
 
 func loadLAPendingForRail(ctx context.Context, deviceNo, rail string) []laPendingItem {
-	if strings.TrimSpace(rail) == "pro" {
-		if disp, ok := loadLAProDisplay(ctx, deviceNo); ok {
-			return disp.Events
-		}
-	}
+	// Pro 临近候选只读已按关闭集合过滤的 pending，不得用展示 events 回落。
 	var key string
 	var err error
 	if strings.TrimSpace(rail) == "pro" {

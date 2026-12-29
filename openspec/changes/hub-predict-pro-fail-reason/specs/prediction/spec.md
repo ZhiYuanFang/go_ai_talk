@@ -4,7 +4,7 @@
 
 ### Requirement: Pro 写回失败 MUST 写入 Hub 专用失败定位字段
 
-Pro 写回将展示态标为失败时，Go MUST 在展示快照写入 Hub 专用字段：`displayFailReason`、`displayFailMessage`、`displayFailDetail`。`displayFailReason` MUST 能区分：预测服务未配置、预测服务不可达、预测服务 HTTP 非成功、预测响应无法解析、关闭推演集合读不到、Pro 推送待办写入失败、展示快照写入失败。`displayFailMessage` MUST 为对应的粗粒度中文，MUST NOT 把机器码当作唯一说明。`displayFailDetail` MUST 带上写回现场细节并截断；预测 HTTP 非成功时 MUST 尽量包含 Python 返回正文中的失败说明。App 用户可见的 `message` MUST 仍为既有通用失败说明。失败后 MUST 仍保留上一份展示数字，推送键 MUST 仍保持空。非失败展示态 MUST 清空上述 Hub 字段。
+Pro 写回将展示态标为失败时，Go MUST 在展示快照写入 Hub 专用字段：`displayFailReason`、`displayFailMessage`、`displayFailDetail`。`displayFailReason` MUST 能区分：预测服务未配置、预测服务不可达、预测服务 HTTP 非成功、预测响应无法解析、Pro 推送待办写入失败、展示快照写入失败。关闭推演集合读取失败 MUST NOT 单独把写回标为失败。`displayFailMessage` MUST 为对应的粗粒度中文，MUST NOT 把机器码当作唯一说明。`displayFailDetail` MUST 带上写回现场细节并截断；预测 HTTP 非成功时 MUST 尽量包含 Python 返回正文中的失败说明。App 用户可见的 `message` MUST 仍为既有通用失败说明。失败后 MUST 仍保留上一份展示数字，推送键 MUST 仍保持空。非失败展示态 MUST 清空上述 Hub 字段。
 
 #### Scenario: 预测 HTTP 失败带 Python detail
 

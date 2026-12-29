@@ -4,7 +4,7 @@
 
 ### Requirement: 设备运维页 Pro 失败 MUST 展示 Hub 专用原因与 detail
 
-设备数据运维页 Pro 结果区在展示态为失败时 MUST 展示 `displayFailMessage` 与 `displayFailDetail`。中文说明 MUST 能区分预测服务未配置、调用失败、HTTP 错误、响应无法解析、关闭推演集合读不到、推送键写入失败、展示快照写入失败。页面 MUST NOT 只显示机器码或既有通用失败句作为唯一失败说明。有 detail 时 MUST 同时可见。非失败态 MUST NOT 继续展示上一轮失败定位。页面 MUST 仍经 Admin JWT 读取总览与 Hub SSE，MUST NOT 在浏览器持有 internal secret。
+设备数据运维页 Pro 结果区在展示态为失败时 MUST 展示 `displayFailMessage` 与 `displayFailDetail`。中文说明 MUST 能区分预测服务未配置、调用失败、HTTP 错误、响应无法解析、推送键写入失败、展示快照写入失败。关闭推演集合读不到 MUST NOT 再作为写回失败原因展示。页面 MUST NOT 只显示机器码或既有通用失败句作为唯一失败说明。有 detail 时 MUST 同时可见。非失败态 MUST NOT 继续展示上一轮失败定位。页面 MUST 仍经 Admin JWT 读取总览与 Hub SSE，MUST NOT 在浏览器持有 internal secret。
 
 #### Scenario: 失败时看到中文原因和 Python detail
 
