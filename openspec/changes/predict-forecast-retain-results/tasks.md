@@ -16,7 +16,7 @@
 
 - [x] 3.1 Pro Live Activity 临近候选改为只读 Pro pending，pending 为空不得回落展示 `events`。确认关闭根留在展示且已进窗时，临近候选不含该根
 - [x] 3.2 更新 `docs/runbooks/release-deploy-and-run.md`：展示可含关闭根；pending 与 LA 过滤关闭根；关闭集合读失败默认全开。确认 runbook 不再写「写回前从展示去掉关闭根」
-- [x] 3.3 同步本仓 `prediction` 主规格对应条文。若随后归档 `hub-predict-pro-fail-reason`，确认失败原因不再包含关闭集合读不到
+- [x] 3.3 同步本仓 `prediction` 主规格对应条文。若随后归档  `hub-predict-pro-fail-reason`，确认失败原因不再包含关闭集合读不到
 
 ## Workflow follow-up
 
