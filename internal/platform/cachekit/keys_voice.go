@@ -127,7 +127,7 @@ func PredictMlHistoryKey(deviceNo string) (string, error) {
 }
 
 // PredictForecastOffKey 按宝宝关闭推演的根 eventId JSON 数组；identifier=deviceNo。
-// 无 TTL。键缺失表示全部根推演开启。Go 覆盖写入，Python deliver 只读。
+// 无 TTL。键缺失表示全部根推演开启。Go 覆盖写入，写回前由 Go 读取。
 func PredictForecastOffKey(deviceNo string) (string, error) {
 	return Key(DomainVoice, "predict", "forecastoff", strings.TrimSpace(deviceNo))
 }

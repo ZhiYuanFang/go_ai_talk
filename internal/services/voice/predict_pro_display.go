@@ -1,4 +1,4 @@
-// Pro 展示快照：页面/Hub/锁屏只读本键；数字与展示态由 python-prediction 写入。
+// Pro 展示快照：页面/Hub/锁屏只读本键；数字与展示态由 Go 裁定后写入。
 package voice
 
 import (

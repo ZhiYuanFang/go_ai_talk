@@ -192,7 +192,7 @@ func PutPredictRail(ctx context.Context, wxID int64, deviceNo, rail string) (str
 	return rail, nil
 }
 
-// startPredictProCatchUpNotify 切到 Pro 且结果为空时通知 Python；PUT 立即返回，不写 Pro 键。
+// startPredictProCatchUpNotify 切到 Pro 且结果为空时异步写回；PUT 立即返回。
 func startPredictProCatchUpNotify(deviceNo string, wxID int64) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" || wxID <= 0 {

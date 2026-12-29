@@ -1650,32 +1650,69 @@ active-eta PUT/清空 MUST NOT 触发 Live Activity Refresh。
 - **THEN** 总览 MUST 将训练态标为不可达并给出中文说明
 - **AND** MUST 仍返回已加载的基础与 Pro Redis 预测
 
+### Requirement: Go SHALL 按 1 小时裁定 nextAt 并写回 Pro 键
+
+Go MUST 作为 Pro pending、alerts、activeEtas 与展示快照的唯一写者。写回前 MUST 向 prediction 取得 JSON，读取上一份展示，并按桶裁定 `nextAt`：旧猜仍未超过 1 小时则留旧；`now - 旧 nextAt > 3600` 且 Python 给出未来时刻则用新；超过 1 小时且 Python 未给出该桶则省略。无旧猜而 Python 给出未来时刻 MUST 直接用新。该桶自上次写回后已有新的真实发生时，MUST 立即作废旧猜。预约 MUST NOT 套该滚动。`activeEtas.expectEndAt` MUST NOT 套该 1 小时规则。裁定换用新 `nextAt` 时 MUST 把被替换的旧猜记入该桶漏记点，最多保留最近 3 个。关闭推演根 MUST 在写回前去掉。写回成功后 MUST PUBLISH `app:predict:pro:notify`。
+
+#### Scenario: 未满 1 小时留旧猜
+
+- **WHEN** 某桶旧 `nextAt` 已过点但尚未超过 1 小时，且该桶尚未记下新发生
+- **THEN** 写回后的展示与 pending MUST 仍为该旧 `nextAt`
+- **AND** MUST NOT 仅因 Python 已给出更晚时刻而提前换猜
+
+#### Scenario: 超过 1 小时改用新猜
+
+- **WHEN** 某桶旧 `nextAt` 已超过 1 小时仍未记下，且 Python 给出未来正 `nextAt`
+- **THEN** 写回 MUST 使用 Python 的新 `nextAt`
+- **AND** 展示 MUST 带上被替换的旧猜作为漏记点
+
+#### Scenario: 真记下后立刻作废旧猜
+
+- **WHEN** 该桶在旧猜之后新增了一条真实发生并完成写回
+- **THEN** MUST NOT 再因 1 小时宽限保留旧 `nextAt`
+- **AND** 该桶漏记点 MUST 清空
+
+### Requirement: 刷新 Pro 快照 SHALL 先回旧展示再异步写回
+
+`GET` Pro 快照时，Go MUST 先返回当前 Redis 展示。随后 MUST 异步向 Python 取当前预测，按 1 小时规则裁定并写回，再经 SSE 通知前端。没人打开 App 且无 CUD、关推演、ensure 或切轨时，系统 MUST NOT 仅因满 1 小时主动重算。
+
+#### Scenario: 刷新先看到旧缓存
+
+- **WHEN** 已选用 Pro 的客户端请求快照且 Redis 仍有上一份展示
+- **THEN** 该次 GET MUST 先返回这份旧展示
+- **AND** MUST NOT 等待本次 Python 推理完成才返回
+
+#### Scenario: 无人刷新不因满小时重算
+
+- **WHEN** 某桶旧 `nextAt` 已超过 1 小时，且没有快照刷新、CUD、关推演、ensure 或切轨
+- **THEN** 系统 MUST NOT 仅因墙钟满 1 小时改写 Pro 键
+
 ### Requirement: Pro deliver 新增通知 SHALL 携带该条历史字段
 
-history 非预约新增成功后，Go 调用 `POST /v1/internal/deliver` 且 `mutation=create` 时 MUST 携带该条 `historyId`、`eventId`、`eventNumber`、`startTime`、`endTime`。Go MUST 先维护 ML 窗再异步通知。CRUD HTTP MUST NOT 等待 Python。ensure 与切到 Pro 需训推时 MUST 先异步预热 ML 窗再通知。
+history 非预约新增成功后，Go 通知 prediction 且 `mutation=create` 时 MUST 携带该条 `historyId`、`eventId`、`eventNumber`、`startTime`、`endTime`。Go MUST 先维护 ML 窗再异步向 prediction 取 JSON 并由 voice 写回。CRUD HTTP MUST NOT 等待写回完成。ensure 与切到 Pro 需训推时 MUST 先异步预热 ML 窗再写回。
 
 #### Scenario: 新增送达带行字段
 
 - **WHEN** 有效 Pro 宝宝成功新增一条非预约记录
-- **THEN** 随后 deliver 请求 MUST 含该条学习所需字段
-- **AND** CRUD HTTP MUST 已返回，MUST NOT 同步等待 Python 写回
+- **THEN** 随后取数请求 MUST 含该条学习所需字段
+- **AND** CRUD HTTP MUST 已返回，MUST NOT 同步等待写回完成
 
-#### Scenario: 改删先维护窗再通知
+#### Scenario: 改删先维护窗再写回
 
 - **WHEN** 有效 Pro 宝宝成功修改或删除历史
 - **THEN** Go MUST 先更新或重建该宝宝 ML 窗
-- **AND** 再异步通知 Python 按窗复训
+- **AND** 再异步取数并写回 Pro 键
 
 ### Requirement: 预测推演关闭根 SHALL 按宝宝上报并持久化
 
-已登录客户端 MUST 能按 `deviceNo` 全量上报当前关闭推演的根 `eventId` 集合。系统 MUST 暴露 `PUT /device/api/predict/forecast-off`。Go MUST 按宝宝覆盖写入 Redis 键 `voice:predict:forecastoff:{deviceNo}`，MUST NOT 按 `wxId` 分存，MUST NOT 设 TTL。键缺失 MUST 可读成空集合。空列表 MUST 表示全部根推演开启。上报成功且该宝宝仍有有效 Pro 绑定时，Go MUST 异步通知 prediction `deliver` 且 `mutation=none`，MUST NOT 等待 Python 完成才返回上报 HTTP。未登录 MUST 拒绝。Go MUST NOT 因该上报回写 Pro pending。history CUD 后既有 deliver 通知 MUST 仍发出，关闭集合由 Python 自行读取。
+已登录客户端 MUST 能按 `deviceNo` 全量上报当前关闭推演的根 `eventId` 集合。系统 MUST 暴露 `PUT /device/api/predict/forecast-off`。Go MUST 按宝宝覆盖写入 Redis 键 `voice:predict:forecastoff:{deviceNo}`，MUST NOT 按 `wxId` 分存，MUST NOT 设 TTL。键缺失 MUST 可读成空集合。空列表 MUST 表示全部根推演开启。上报成功且该宝宝仍有有效 Pro 绑定时，Go MUST 异步向 prediction 取数且 `mutation=none`，再按关闭集合过滤并写回 Pro 键，MUST NOT 等待该重算完成才返回上报 HTTP。未登录 MUST 拒绝。history CUD 后 MUST 仍触发写回，关闭集合由 Go 写回前读取。
 
 #### Scenario: 关闭根上报后触发 Pro 重写
 
 - **WHEN** 已登录用户关闭某根推演并成功上报该宝宝关闭集合
 - **THEN** Go MUST 持久化该集合
-- **AND** MUST 异步通知 deliver 且 `mutation=none`
-- **AND** 上报 HTTP MUST 已返回，MUST NOT 同步等待 Python 写回
+- **AND** MUST 异步取数并写回，且不得把这次当成新增学习
+- **AND** 上报 HTTP MUST 已返回，MUST NOT 同步等待写回完成
 
 #### Scenario: 空集合表示全部开启
 
@@ -1683,10 +1720,10 @@ history 非预约新增成功后，Go 调用 `POST /v1/internal/deliver` 且 `mu
 - **THEN** Go MUST 将该宝宝关闭根集合写成空列表
 - **AND** MUST NOT 仅因该次上报改写 Pro pending
 
-#### Scenario: CUD 仍通知 deliver 且不回写 Pro pending
+#### Scenario: CUD 后由 Go 写回 Pro pending
 
 - **WHEN** 有效 Pro 宝宝成功新增、修改或删除历史
-- **THEN** Go MUST 仍异步通知 deliver
-- **AND** MUST NOT 自行把预测结果写入 Pro pending
+- **THEN** Go MUST 仍异步取数并写回
+- **AND** CUD 当下 MUST 先作废 Pro pending
 
 ---

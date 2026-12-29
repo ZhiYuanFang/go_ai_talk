@@ -19,14 +19,14 @@ func NewVoicePredictProInternalCtrl() *VoicePredictProInternalCtrl {
 	return &VoicePredictProInternalCtrl{}
 }
 
-// Recompute POST /voice/internal/api/predict/pro/recompute — 仅通知 Python，不写 Pro 键。
+// Recompute POST /voice/internal/api/predict/pro/recompute — 异步写回 Pro 键。
 func (c *VoicePredictProInternalCtrl) Recompute(ctx context.Context, req *v1.VoiceInternalPredictProRecomputeReq) (*v1.VoiceInternalPredictProRecomputeRes, error) {
 	_ = c
 	voice.NotifyPredictProRecompute(ctx, strings.TrimSpace(req.DeviceNo), req.CreatedNonAppointment)
 	return &v1.VoiceInternalPredictProRecomputeRes{}, nil
 }
 
-// Ensure POST /voice/internal/api/predict/pro/ensure — 仅通知 Python 首训送达。
+// Ensure POST /voice/internal/api/predict/pro/ensure — 异步取数并写回。
 func (c *VoicePredictProInternalCtrl) Ensure(ctx context.Context, req *v1.VoiceInternalPredictProEnsureReq) (*v1.VoiceInternalPredictProEnsureRes, error) {
 	_ = c
 	deviceNo := strings.TrimSpace(req.DeviceNo)
@@ -65,6 +65,27 @@ func (c *VoicePredictProInternalCtrl) AfterWrite(ctx context.Context, req *v1.Vo
 	_ = c
 	voice.ApplyPredictProAfterWrite(ctx, strings.TrimSpace(req.DeviceNo), req.WxId)
 	return &v1.VoiceInternalPredictProAfterWriteRes{}, nil
+}
+
+// Writeback POST /voice/internal/api/predict/pro/writeback — history CUD 后异步写回。
+func (c *VoicePredictProInternalCtrl) Writeback(ctx context.Context, req *v1.VoiceInternalPredictProWritebackReq) (*v1.VoiceInternalPredictProWritebackRes, error) {
+	_ = c
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	voice.NotifyPredictProWriteback(voice.PredictProWriteReq{
+		DeviceNo:              deviceNo,
+		Mutation:              req.Mutation,
+		CreatedNonAppointment: req.CreatedNonAppointment,
+		WxID:                  req.WxId,
+		HistoryID:             req.HistoryId,
+		EventID:               req.EventId,
+		EventNumber:           req.EventNumber,
+		StartTime:             req.StartTime,
+		EndTime:               req.EndTime,
+	})
+	return &v1.VoiceInternalPredictProWritebackRes{}, nil
 }
 
 // SSEAuth GET /voice/internal/api/predict/pro/sse-auth

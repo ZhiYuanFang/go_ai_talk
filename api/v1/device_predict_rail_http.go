@@ -115,12 +115,29 @@ type VoiceInternalPredictProDeviceBindingRes struct {
 	Bound bool `json:"bound"`
 }
 
-// VoiceInternalPredictProAfterWriteReq Python 写回后只补发，不写 Pro 键。
+// VoiceInternalPredictProAfterWriteReq 写回后只补发，不写 Pro 键。
 type VoiceInternalPredictProAfterWriteReq struct {
 	g.Meta   `path:"/voice/internal/api/predict/pro/after-write" method:"post" tags:"voice" summary:"内部-Pro 写回后补发"`
 	DeviceNo string `json:"deviceNo" v:"required"`
 	WxId     int64  `json:"wxId"`
 }
+
+// VoiceInternalPredictProWritebackReq history CUD 后由 voice 取 JSON 并写回 Pro 键。
+type VoiceInternalPredictProWritebackReq struct {
+	g.Meta                `path:"/voice/internal/api/predict/pro/writeback" method:"post" tags:"voice" summary:"内部-Pro 写回"`
+	DeviceNo              string  `json:"deviceNo" v:"required"`
+	Mutation              string  `json:"mutation"`
+	CreatedNonAppointment bool    `json:"createdNonAppointment"`
+	WxId                  int64   `json:"wxId"`
+	HistoryId             int64   `json:"historyId"`
+	EventId               int64   `json:"eventId"`
+	EventNumber           int64   `json:"eventNumber"`
+	StartTime             int64   `json:"startTime"`
+	EndTime               int64   `json:"endTime"`
+}
+
+// VoiceInternalPredictProWritebackRes 空。
+type VoiceInternalPredictProWritebackRes struct{}
 
 // VoiceInternalPredictProAfterWriteRes 空。
 type VoiceInternalPredictProAfterWriteRes struct{}

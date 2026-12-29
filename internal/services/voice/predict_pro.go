@@ -1,14 +1,11 @@
-// Pro 轨只读：数字与展示快照由 python-prediction 权威写入。Go 只通知 Python、读 Redis、消费叫醒。
+// Pro 轨：Go 向 Python 取原料 JSON，裁定后权威写入数字与展示快照，并 PUBLISH。
 package voice
 
 import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
 
-	historyclient "hello/internal/clients/history"
-	predictionclient "hello/internal/clients/prediction"
 	"hello/internal/platform/cachekit"
 
 	"github.com/gogf/gf/v2/errors/gcode"
@@ -86,30 +83,23 @@ func InvalidatePredictProImminent(ctx context.Context, deviceNo string) {
 	}
 }
 
-// NotifyPredictProDeliver 异步预热 ML 窗后通知 Python 学习送达；失败只打日志，不写 Pro 键。
+// NotifyPredictProDeliver 异步统一写回：取 Python JSON 后由 Go 裁定并写 Pro 键。
 func NotifyPredictProDeliver(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool, wxID int64) {
 	_ = ctx
-	deviceNo = strings.TrimSpace(deviceNo)
-	if deviceNo == "" {
-		return
-	}
-	mut := strings.TrimSpace(mutation)
-	go func() {
-		bg, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-		defer cancel()
-		if err := historyclient.WarmupPredictMlHistoryWindow(bg, deviceNo); err != nil {
-			glog.Warningf(bg, "[predict-pro] ml window warmup failed deviceNoLen=%d err=%v", len(deviceNo), err)
-		}
-		predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
-			DeviceNo:              deviceNo,
-			Mutation:              mut,
-			CreatedNonAppointment: createdNonAppointment,
-			WxID:                  wxID,
-		})
-	}()
+	StartPredictProWriteback(PredictProWriteReq{
+		DeviceNo:              deviceNo,
+		Mutation:              mutation,
+		CreatedNonAppointment: createdNonAppointment,
+		WxID:                  wxID,
+	})
 }
 
-// NotifyPredictProRecompute 内部兼容入口：有有效 Pro 绑定才通知 Python，MUST NOT 写 Pro 键。
+// NotifyPredictProWriteback 带完整学习字段的统一写回入口。
+func NotifyPredictProWriteback(req PredictProWriteReq) {
+	StartPredictProWriteback(req)
+}
+
+// NotifyPredictProRecompute 内部兼容入口：有有效 Pro 绑定才异步写回。
 func NotifyPredictProRecompute(ctx context.Context, deviceNo string, createdNonAppointment bool) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
@@ -125,7 +115,7 @@ func NotifyPredictProRecompute(ctx context.Context, deviceNo string, createdNonA
 	NotifyPredictProDeliver(ctx, deviceNo, mut, createdNonAppointment, 0)
 }
 
-// ApplyPredictProAfterWrite Python 写回后只 Refresh 并对指定 wx 做 Pro 进窗补发，MUST NOT 写 Pro 键。
+// ApplyPredictProAfterWrite 写回成功后 Refresh 并对指定 wx 做 Pro 进窗补发。
 func ApplyPredictProAfterWrite(ctx context.Context, deviceNo string, wxID int64) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" || wxID <= 0 {

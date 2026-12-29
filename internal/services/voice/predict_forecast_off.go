@@ -40,7 +40,7 @@ func LoadPredictForecastOffIDs(ctx context.Context, deviceNo string) ([]int64, e
 }
 
 // PutPredictForecastOff 已登录全量覆盖该宝宝关闭推演根集合。
-// 写入成功后若仍有有效 Pro 绑定，异步通知 deliver（mutation=none）；本函数立即返回。
+// 写入成功后若仍有有效 Pro 绑定，异步取数并写回（mutation=none）；本函数立即返回。
 func PutPredictForecastOff(ctx context.Context, wxID int64, deviceNo string, eventIDs []int64) ([]int64, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if wxID <= 0 {

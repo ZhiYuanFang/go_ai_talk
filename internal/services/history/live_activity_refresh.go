@@ -14,7 +14,6 @@ import (
 	"time"
 
 	deviceclient "hello/internal/clients/device"
-	predictionclient "hello/internal/clients/prediction"
 	pushclient "hello/internal/clients/push"
 	voiceclient "hello/internal/clients/voice"
 	"hello/internal/dao"
@@ -154,7 +153,7 @@ func invalidateImminentPending(ctx context.Context, deviceNo string) {
 }
 
 // afterHistoryMutationLiveActivity history CUD 成功后：立刻作废双轨 imminent，不 Refresh。
-// 有有效 Pro 绑定时异步维护 ML 窗再通知 Python；此处 MUST NOT 等待 Python 写回。
+// 有有效 Pro 绑定时异步维护 ML 窗再通知 voice 写回；此处 MUST NOT 等待写回完成。
 func afterHistoryMutationLiveActivity(ctx context.Context, deviceNo string) {
 	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "update", false, nil, 0)
 }
@@ -179,7 +178,7 @@ func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mut
 	dn := strings.TrimSpace(deviceNo)
 	mut := strings.TrimSpace(mutation)
 	created := createdNonAppointment
-	notify := predictionclient.DeliverNotify{
+	notify := voiceclient.PredictProWritebackNotify{
 		DeviceNo:              dn,
 		Mutation:              mut,
 		CreatedNonAppointment: created,
@@ -214,8 +213,8 @@ func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mut
 				glog.Warningf(bg, "[history] ml window rebuild failed deviceNoLen=%d err=%v", len(dn), err)
 			}
 		}
-		if err := predictionclient.NotifyDeliver(bg, notify); err != nil {
-			glog.Warningf(bg, "[history] deliver notify failed deviceNoLen=%d err=%v", len(dn), err)
+		if err := voiceclient.NotifyPredictProWriteback(bg, notify); err != nil {
+			glog.Warningf(bg, "[history] pro writeback notify failed deviceNoLen=%d err=%v", len(dn), err)
 		}
 	}()
 }

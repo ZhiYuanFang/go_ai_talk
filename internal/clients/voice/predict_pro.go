@@ -116,3 +116,51 @@ func NotifyPredictProExpiryRollback(ctx context.Context, wxID int64, deviceNo st
 		"deviceNo": strings.TrimSpace(deviceNo),
 	})
 }
+
+// PredictProWritebackNotify history CUD 后通知 voice 统一写回。
+type PredictProWritebackNotify struct {
+	DeviceNo              string
+	Mutation              string
+	CreatedNonAppointment bool
+	WxID                  int64
+	HistoryID             int64
+	EventID               int64
+	EventNumber           int64
+	StartTime             int64
+	EndTime               int64
+}
+
+// NotifyPredictProWriteback 通知 voice 取 Python JSON 并写回 Pro 键；立即返回语义由 voice 内部异步完成。
+func NotifyPredictProWriteback(ctx context.Context, n PredictProWritebackNotify) error {
+	dn := strings.TrimSpace(n.DeviceNo)
+	if dn == "" {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	payload := map[string]interface{}{
+		"deviceNo":              dn,
+		"mutation":              strings.TrimSpace(n.Mutation),
+		"createdNonAppointment": n.CreatedNonAppointment,
+	}
+	if n.WxID > 0 {
+		payload["wxId"] = n.WxID
+	}
+	if n.CreatedNonAppointment && n.HistoryID > 0 {
+		payload["historyId"] = n.HistoryID
+		payload["eventId"] = n.EventID
+		payload["eventNumber"] = n.EventNumber
+		payload["startTime"] = n.StartTime
+		payload["endTime"] = n.EndTime
+	}
+	return voiceInternalPOST(ctx, "/voice/internal/api/predict/pro/writeback", payload)
+}
+
+// NotifyPredictProEnsure 通知 voice 做 ensure 写回。
+func NotifyPredictProEnsure(ctx context.Context, deviceNo string) error {
+	dn := strings.TrimSpace(deviceNo)
+	if dn == "" {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	return voiceInternalPOST(ctx, "/voice/internal/api/predict/pro/ensure", map[string]interface{}{
+		"deviceNo": dn,
+	})
+}

@@ -718,7 +718,7 @@ device admin 变更 `event`/`action`/`user` 后，MUST 在写库成功后调用 
 
 ### Requirement: Pro ML 历史窗 SHALL 由 Go 维护
 
-Go MUST 为有效 Pro 宝宝维护 `voice:predict:mlhistory:{deviceNo}`。窗内 MUST 为去掉预约后按 `startTime` 最近最多 1000 条非预约。该键 MUST 无 TTL。ensure 与切到 Pro 且需要训推时 MUST 先异步预热再通知 Python。history 非预约 CUD 后 MUST 维护该窗；窗 miss 且仍有有效 Pro 时 MUST 先重建再通知。预约新增 MUST NOT 改窗。该宝宝已无任何有效 Pro 绑定，或宝宝号迁移时 MUST 立刻删除该窗。开通、切轨与 CRUD HTTP MUST NOT 等待 Python 训推。
+Go MUST 为有效 Pro 宝宝维护 `voice:predict:mlhistory:{deviceNo}`。窗内 MUST 为去掉预约后按 `startTime` 最近最多 1000 条非预约。该键 MUST 无 TTL。ensure 与切到 Pro 且需要训推时 MUST 先异步预热再通知 voice 写回。history 非预约 CUD 后 MUST 维护该窗；窗 miss 且仍有有效 Pro 时 MUST 先重建再通知写回。预约新增 MUST NOT 改窗。该宝宝已无任何有效 Pro 绑定，或宝宝号迁移时 MUST 立刻删除该窗。开通、切轨与 CRUD HTTP MUST NOT 等待写回完成。
 
 #### Scenario: 开通后窗可读
 

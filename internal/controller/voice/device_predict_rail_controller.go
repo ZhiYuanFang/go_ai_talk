@@ -76,6 +76,11 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 	if err != nil {
 		return nil, err
 	}
+	// 先返回旧展示，再异步向 Python 取数并按 1 小时规则写回。
+	voice.StartPredictProWriteback(voice.PredictProWriteReq{
+		DeviceNo: deviceNo,
+		Mutation: "none",
+	})
 	mergeRoots := predictProMergeRootIDs(ctx)
 	events := make([]v1.PredictImminentPendingEventItem, 0, len(disp.Events))
 	for _, it := range disp.Events {
@@ -83,6 +88,7 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 			EventId: it.EventId, NextAt: it.NextAt, Title: it.Title,
 			ParentEventName: it.ParentEventName, ExpectKind: it.ExpectKind,
 			ExpectDurationSec: it.ExpectDurationSec, ExpectAmount: it.ExpectAmount, ExpectUnit: it.ExpectUnit,
+			MissedTips: it.MissedTips,
 		}
 		if _, merge := mergeRoots[it.EventId]; merge {
 			// 合并根只出 nextAt，快照不得带 expect。

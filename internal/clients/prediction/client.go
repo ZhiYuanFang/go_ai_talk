@@ -30,6 +30,8 @@ type EventPredict struct {
 	ExpectDurationSec int64   `json:"expectDurationSec,omitempty"`
 	ExpectAmount      float64 `json:"expectAmount,omitempty"`
 	ExpectUnit        string  `json:"expectUnit,omitempty"`
+	LastStart         int64   `json:"lastStart,omitempty"`
+	MedianSec         int64   `json:"medianSec,omitempty"`
 }
 
 // ActiveEtaPredict 推理给出的进行中 ETA，字段对齐基础 active-eta。
@@ -194,11 +196,11 @@ type DeliverNotify struct {
 	EndTime               int64
 }
 
-// NotifyDeliver 通知 python-prediction 学习推理并权威写 Pro Redis。调用方通常异步触发。
-func NotifyDeliver(ctx context.Context, n DeliverNotify) error {
+// DeliverJSON 通知 python-prediction 学习推理并取回预测 JSON。调用方通常异步触发。
+func DeliverJSON(ctx context.Context, n DeliverNotify) (*InferResult, error) {
 	dn := strings.TrimSpace(n.DeviceNo)
 	if dn == "" {
-		return gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
 	payload := map[string]interface{}{
 		"deviceNo":              dn,
@@ -215,7 +217,29 @@ func NotifyDeliver(ctx context.Context, n DeliverNotify) error {
 		payload["startTime"] = n.StartTime
 		payload["endTime"] = n.EndTime
 	}
-	_, err := postJSON(ctx, "/v1/internal/deliver", payload, 120*time.Second)
+	body, err := postJSON(ctx, "/v1/internal/deliver", payload, 120*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var out InferResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction deliver 解析失败")
+	}
+	if out.Events == nil {
+		out.Events = []EventPredict{}
+	}
+	if out.Alerts == nil {
+		out.Alerts = []Alert{}
+	}
+	if out.ActiveEtas == nil {
+		out.ActiveEtas = []ActiveEtaPredict{}
+	}
+	return &out, nil
+}
+
+// NotifyDeliver 通知 python-prediction 学习推理；成功只表示已取回 JSON，不写 Pro 键。
+func NotifyDeliver(ctx context.Context, n DeliverNotify) error {
+	_, err := DeliverJSON(ctx, n)
 	return err
 }
 

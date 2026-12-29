@@ -6,12 +6,12 @@ import (
 	"time"
 
 	historyclient "hello/internal/clients/history"
-	predictionclient "hello/internal/clients/prediction"
+	voiceclient "hello/internal/clients/voice"
 
 	"github.com/gogf/gf/v2/os/glog"
 )
 
-// ensurePredictProModelAfterUnlock 开通成功后异步预热 ML 窗再通知 Python 首训；HTTP 立即返回。失败只打日志，不回滚权益。
+// ensurePredictProModelAfterUnlock 开通成功后异步预热 ML 窗再通知 voice 写回；HTTP 立即返回。失败只打日志，不回滚权益。
 func ensurePredictProModelAfterUnlock(ctx context.Context, deviceNo string) {
 	_ = ctx
 	deviceNo = strings.TrimSpace(deviceNo)
@@ -24,9 +24,8 @@ func ensurePredictProModelAfterUnlock(ctx context.Context, deviceNo string) {
 		if err := historyclient.WarmupPredictMlHistoryWindow(bg, deviceNo); err != nil {
 			glog.Warningf(bg, "[cash] ml window warmup failed deviceNoLen=%d err=%v", len(deviceNo), err)
 		}
-		predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
-			DeviceNo: deviceNo,
-			Mutation: "ensure",
-		})
+		if err := voiceclient.NotifyPredictProEnsure(bg, deviceNo); err != nil {
+			glog.Warningf(bg, "[cash] pro ensure writeback failed deviceNoLen=%d err=%v", len(deviceNo), err)
+		}
 	}()
 }

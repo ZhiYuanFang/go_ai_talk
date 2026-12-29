@@ -1,0 +1,638 @@
+// Pro 统一写回：向 Python 取原料 JSON，按 1 小时规则裁定后写 Redis 并 PUBLISH。
+package voice
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	historyclient "hello/internal/clients/history"
+	predictionclient "hello/internal/clients/prediction"
+	"hello/internal/model/entity"
+	"hello/internal/platform/cachekit"
+	"hello/internal/platform/eventkit"
+	"hello/internal/platform/httpmeta"
+	"hello/internal/platform/redismsgkit"
+	"hello/internal/shared/mq"
+
+	"github.com/gogf/gf/v2/os/glog"
+)
+
+const predictProHoldSec int64 = 3600
+const predictProMissedTipsMax = 3
+
+// PredictProWriteReq 统一写回入参。
+type PredictProWriteReq struct {
+	DeviceNo              string
+	Mutation              string
+	CreatedNonAppointment bool
+	WxID                  int64
+	HistoryID             int64
+	EventID               int64
+	EventNumber           int64
+	StartTime             int64
+	EndTime               int64
+}
+
+type predictProCatalog struct {
+	byID       map[int64]entity.Event
+	childCount map[int64]int
+}
+
+var (
+	predictProWriteMu      sync.Mutex
+	predictProWriteGen     = map[string]uint64{}
+	predictProWriteRunning = map[string]bool{}
+	predictProWriteLatest  = map[string]PredictProWriteReq{}
+)
+
+func predictProMutationRank(mut string) int {
+	switch strings.ToLower(strings.TrimSpace(mut)) {
+	case "update", "delete", "rebuild":
+		return 3
+	case "create":
+		return 2
+	default:
+		return 1
+	}
+}
+
+func mergePredictProWriteReq(old, neu PredictProWriteReq) PredictProWriteReq {
+	if predictProMutationRank(neu.Mutation) >= predictProMutationRank(old.Mutation) {
+		if neu.WxID <= 0 {
+			neu.WxID = old.WxID
+		}
+		return neu
+	}
+	if old.WxID <= 0 {
+		old.WxID = neu.WxID
+	}
+	return old
+}
+
+// StartPredictProWriteback 异步统一写回；同一宝宝单飞，进行中再来则记最新请求。
+func StartPredictProWriteback(req PredictProWriteReq) {
+	dn := strings.TrimSpace(req.DeviceNo)
+	if dn == "" {
+		return
+	}
+	req.DeviceNo = dn
+	predictProWriteMu.Lock()
+	if prev, ok := predictProWriteLatest[dn]; ok {
+		req = mergePredictProWriteReq(prev, req)
+	}
+	predictProWriteLatest[dn] = req
+	predictProWriteGen[dn]++
+	if predictProWriteRunning[dn] {
+		predictProWriteMu.Unlock()
+		return
+	}
+	predictProWriteRunning[dn] = true
+	predictProWriteMu.Unlock()
+	go runPredictProWriteLoop(dn)
+}
+
+func runPredictProWriteLoop(deviceNo string) {
+	for {
+		predictProWriteMu.Lock()
+		req := predictProWriteLatest[deviceNo]
+		gen := predictProWriteGen[deviceNo]
+		predictProWriteMu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		runPredictProWriteback(ctx, req, gen)
+		cancel()
+
+		predictProWriteMu.Lock()
+		if predictProWriteGen[deviceNo] == gen {
+			predictProWriteRunning[deviceNo] = false
+			delete(predictProWriteLatest, deviceNo)
+			predictProWriteMu.Unlock()
+			return
+		}
+		predictProWriteMu.Unlock()
+	}
+}
+
+func predictProWriteStillCurrent(deviceNo string, gen uint64) bool {
+	predictProWriteMu.Lock()
+	defer predictProWriteMu.Unlock()
+	return predictProWriteGen[deviceNo] == gen
+}
+
+func isPredictProCUD(mutation string) bool {
+	switch strings.ToLower(strings.TrimSpace(mutation)) {
+	case "create", "update", "delete", "rebuild":
+		return true
+	default:
+		return false
+	}
+}
+
+func loadPredictProCatalog(ctx context.Context) predictProCatalog {
+	out := predictProCatalog{byID: map[int64]entity.Event{}, childCount: map[int64]int{}}
+	events, err := DeviceAdmin().ListEvents(ctx)
+	if err != nil {
+		return out
+	}
+	for _, ev := range events {
+		if ev.Id <= 0 {
+			continue
+		}
+		out.byID[ev.Id] = ev
+		if ev.ParentId > 0 {
+			out.childCount[ev.ParentId]++
+		}
+	}
+	return out
+}
+
+func (c predictProCatalog) rootID(eventID int64) int64 {
+	cur := eventID
+	seen := map[int64]struct{}{}
+	for cur > 0 {
+		if _, ok := seen[cur]; ok {
+			return cur
+		}
+		seen[cur] = struct{}{}
+		ev, ok := c.byID[cur]
+		if !ok || ev.ParentId <= 0 {
+			return cur
+		}
+		cur = ev.ParentId
+	}
+	return eventID
+}
+
+func (c predictProCatalog) isMergeRoot(eventID int64) bool {
+	ev, ok := c.byID[eventID]
+	if !ok || ev.ParentId > 0 || ev.MergePredict != 1 {
+		return false
+	}
+	return c.childCount[eventID] > 0
+}
+
+func (c predictProCatalog) appointmentIDs() []int64 {
+	out := make([]int64, 0)
+	for id, ev := range c.byID {
+		if ev.IsAppointment == 1 && ev.ParentId <= 0 {
+			out = append(out, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func (c predictProCatalog) title(eventID int64) string {
+	return strings.TrimSpace(c.byID[eventID].Name)
+}
+
+func (c predictProCatalog) parentEventName(eventID int64) string {
+	ev, ok := c.byID[eventID]
+	if !ok || ev.ParentId <= 0 {
+		return ""
+	}
+	return c.title(c.rootID(eventID))
+}
+
+func forecastClosed(eventID int64, closed map[int64]struct{}, cat predictProCatalog) bool {
+	if eventID <= 0 || len(closed) == 0 {
+		return false
+	}
+	if _, ok := closed[eventID]; ok {
+		return true
+	}
+	root := cat.rootID(eventID)
+	_, ok := closed[root]
+	return ok
+}
+
+func fetchAppointmentNextAt(ctx context.Context, deviceNo string, eventID int64) int64 {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("DEVICE_SERVICE_URL")), "/")
+	secret := strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
+	if base == "" || secret == "" || eventID <= 0 {
+		return 0
+	}
+	u, err := url.Parse(base + "/device/internal/api/appointment/next")
+	if err != nil {
+		return 0
+	}
+	q := u.Query()
+	q.Set("deviceNo", deviceNo)
+	q.Set("eventId", strconv.FormatInt(eventID, 10))
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0
+	}
+	req.Header.Set(httpmeta.HeaderDeviceGatewayInternalSecret, secret)
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		glog.Warningf(ctx, "[predict-pro] appointment next failed eventId=%d err=%v", eventID, err)
+		return 0
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	var env struct {
+		Code int `json:"code"`
+		Data struct {
+			NextAt int64 `json:"nextAt"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &env) == nil && env.Data.NextAt > 0 {
+		return env.Data.NextAt
+	}
+	var flat struct {
+		NextAt int64 `json:"nextAt"`
+	}
+	if json.Unmarshal(body, &flat) == nil {
+		return flat.NextAt
+	}
+	return 0
+}
+
+func writePredictProJSON(ctx context.Context, key string, v interface{}) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return predictImminentCache.Set(ctx, key, string(raw))
+}
+
+func markPredictProDisplay(ctx context.Context, deviceNo, status, reason string) {
+	cur, _ := LoadPredictProDisplay(ctx, deviceNo)
+	cur.DisplayStatus = status
+	cur.Message = predictProDisplayMessage(status, reason)
+	if key, err := cachekit.PredictProDisplayKey(deviceNo); err == nil {
+		_ = writePredictProJSON(ctx, key, cur)
+	}
+	publishPredictProDisplay(ctx, deviceNo, cur)
+}
+
+func publishPredictProDisplay(ctx context.Context, deviceNo string, disp PredictProDisplay) {
+	payload, err := json.Marshal(map[string]interface{}{
+		"deviceNo":      deviceNo,
+		"events":        disp.Events,
+		"alerts":        disp.Alerts,
+		"activeEtas":    disp.ActiveEtas,
+		"displayStatus": disp.DisplayStatus,
+		"message":       disp.Message,
+		"sampleCount":   disp.SampleCount,
+		"sampleGate":    disp.SampleGate,
+	})
+	if err != nil {
+		return
+	}
+	if pubErr := redismsgkit.DefaultPublisher().Publish(ctx, redismsgkit.ChannelAppPredictProNotify, string(payload)); pubErr != nil {
+		glog.Warningf(ctx, "[predict-pro] publish failed deviceNoLen=%d err=%v", len(deviceNo), pubErr)
+	}
+}
+
+func pendingFromDisplay(items []PredictImminentPendingItem) []PredictImminentPendingItem {
+	out := make([]PredictImminentPendingItem, 0, len(items))
+	for _, it := range items {
+		it.MissedTips = nil
+		it.LastStart = 0
+		it.MedianSec = 0
+		out = append(out, it)
+	}
+	return out
+}
+
+func appendMissedTip(tips []int64, oldNextAt int64) []int64 {
+	if oldNextAt <= 0 {
+		return tips
+	}
+	out := append([]int64{}, tips...)
+	out = append(out, oldNextAt)
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	if len(out) > predictProMissedTipsMax {
+		out = out[len(out)-predictProMissedTipsMax:]
+	}
+	return out
+}
+
+func fromPythonEvent(ev predictionclient.EventPredict, cat predictProCatalog) PredictImminentPendingItem {
+	item := PredictImminentPendingItem{
+		EventId:           ev.EventId,
+		NextAt:            ev.NextAt,
+		Title:             strings.TrimSpace(ev.Title),
+		ParentEventName:   strings.TrimSpace(ev.ParentEventName),
+		ExpectKind:        strings.TrimSpace(ev.ExpectKind),
+		ExpectDurationSec: ev.ExpectDurationSec,
+		ExpectAmount:      ev.ExpectAmount,
+		ExpectUnit:        strings.TrimSpace(ev.ExpectUnit),
+		LastStart:         ev.LastStart,
+		MedianSec:         ev.MedianSec,
+	}
+	if item.Title == "" {
+		item.Title = cat.title(item.EventId)
+	}
+	if item.ParentEventName == "" {
+		item.ParentEventName = cat.parentEventName(item.EventId)
+	}
+	if cat.isMergeRoot(item.EventId) {
+		item.ExpectKind = ""
+		item.ExpectDurationSec = 0
+		item.ExpectAmount = 0
+		item.ExpectUnit = ""
+	}
+	return item
+}
+
+func newOccurrence(old, neu PredictImminentPendingItem, cud bool) bool {
+	if neu.LastStart <= 0 {
+		return false
+	}
+	if old.LastStart > 0 && neu.LastStart > old.LastStart {
+		return true
+	}
+	// 旧展示缺 lastStart 时，CUD 且新发生不早于旧猜，视为该桶已真记下。
+	if cud && old.LastStart <= 0 && old.NextAt > 0 && neu.LastStart >= old.NextAt {
+		return true
+	}
+	return false
+}
+
+func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool) (PredictImminentPendingItem, bool) {
+	if !hasOld {
+		if neu == nil || neu.NextAt <= 0 {
+			return PredictImminentPendingItem{}, false
+		}
+		return *neu, true
+	}
+	if neu != nil && newOccurrence(old, *neu, cud) {
+		out := *neu
+		out.MissedTips = nil
+		return out, true
+	}
+	// 正好 3600 秒仍留旧；超过 1 小时才换猜或省略。
+	if now-old.NextAt <= predictProHoldSec {
+		return old, true
+	}
+	if neu == nil || neu.NextAt <= 0 {
+		return PredictImminentPendingItem{}, false
+	}
+	out := *neu
+	out.MissedTips = appendMissedTip(old.MissedTips, old.NextAt)
+	return out, true
+}
+
+func buildPredictProAlerts(items []PredictImminentPendingItem, now int64) []PredictProAlert {
+	out := make([]PredictProAlert, 0)
+	for _, it := range items {
+		if it.EventId <= 0 || it.NextAt <= 0 || it.LastStart <= 0 || it.MedianSec <= 0 {
+			continue
+		}
+		title := strings.TrimSpace(it.Title)
+		if title == "" {
+			title = "该事件"
+		}
+		elapsed := now - it.LastStart
+		if elapsed > it.MedianSec*3/2 && now <= it.NextAt {
+			out = append(out, PredictProAlert{Level: 2, EventId: it.EventId, Code: "long_gap", Message: title + "间隔明显长于近期节律"})
+		} else if elapsed > 0 && elapsed < it.MedianSec*2/5 {
+			out = append(out, PredictProAlert{Level: 1, EventId: it.EventId, Code: "short_gap", Message: title + "间隔明显短于近期节律"})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Level != out[j].Level {
+			return out[i].Level > out[j].Level
+		}
+		return out[i].EventId < out[j].EventId
+	})
+	return out
+}
+
+func publishPredictProDelays(ctx context.Context, deviceNo string, items []PredictImminentPendingItem) {
+	pub, err := mq.NewHTTPPublisherForDelayed()
+	if err != nil {
+		glog.Warningf(ctx, "[predict-pro] delayed publisher unavailable deviceNoLen=%d err=%v", len(deviceNo), err)
+		return
+	}
+	now := time.Now().Unix()
+	lead := predictImminentLeadSeconds()
+	for _, it := range items {
+		delayMs := (it.NextAt - lead - now) * 1000
+		if delayMs < 0 {
+			delayMs = 0
+		}
+		if delayMs > predictImminentMaxDelayMs {
+			continue
+		}
+		payload := predictImminentFirePayload{
+			DeviceNo:          deviceNo,
+			EventId:           it.EventId,
+			NextAt:            it.NextAt,
+			Title:             it.Title,
+			ExpectKind:        it.ExpectKind,
+			ExpectDurationSec: it.ExpectDurationSec,
+			ExpectAmount:      it.ExpectAmount,
+			ExpectUnit:        it.ExpectUnit,
+			Rail:              PredictRailPro,
+		}
+		if err := pub.PublishDelayed(ctx, eventkit.RoutingVoicePredictImminentFire.String(), delayMs, payload); err != nil {
+			glog.Warningf(ctx, "[predict-pro] PublishDelayed failed deviceNoLen=%d eventId=%d err=%v", len(deviceNo), it.EventId, err)
+		}
+	}
+}
+
+func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uint64) {
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return
+	}
+	if err := historyclient.WarmupPredictMlHistoryWindow(ctx, deviceNo); err != nil {
+		glog.Warningf(ctx, "[predict-pro] ml window warmup failed deviceNoLen=%d err=%v", len(deviceNo), err)
+	}
+	trained := false
+	if st, err := predictionclient.Status(ctx, deviceNo); err == nil && st != nil {
+		trained = st.Trained
+	}
+	status := PredictProDisplayTraining
+	if trained {
+		status = PredictProDisplayUpdating
+	}
+	if predictProWriteStillCurrent(deviceNo, gen) {
+		markPredictProDisplay(ctx, deviceNo, status, "")
+	}
+
+	infer, err := predictionclient.DeliverJSON(ctx, predictionclient.DeliverNotify{
+		DeviceNo:              deviceNo,
+		Mutation:              req.Mutation,
+		CreatedNonAppointment: req.CreatedNonAppointment,
+		WxID:                  req.WxID,
+		HistoryID:             req.HistoryID,
+		EventID:               req.EventID,
+		EventNumber:           req.EventNumber,
+		StartTime:             req.StartTime,
+		EndTime:               req.EndTime,
+	})
+	if !predictProWriteStillCurrent(deviceNo, gen) {
+		return
+	}
+	cud := isPredictProCUD(req.Mutation)
+	if err != nil || infer == nil {
+		glog.Warningf(ctx, "[predict-pro] deliver json failed deviceNoLen=%d err=%v", len(deviceNo), err)
+		markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+		return
+	}
+	if !infer.Ready {
+		markPredictProDisplay(ctx, deviceNo, PredictProDisplayIncomplete, infer.Reason)
+		return
+	}
+
+	closedIDs, ferr := LoadPredictForecastOffIDs(ctx, deviceNo)
+	if ferr != nil {
+		glog.Warningf(ctx, "[predict-pro] forecast-off unreadable deviceNoLen=%d err=%v", len(deviceNo), ferr)
+		markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+		return
+	}
+	closed := map[int64]struct{}{}
+	for _, id := range closedIDs {
+		closed[id] = struct{}{}
+	}
+	cat := loadPredictProCatalog(ctx)
+	oldDisp, _ := LoadPredictProDisplay(ctx, deviceNo)
+	oldByID := map[int64]PredictImminentPendingItem{}
+	for _, it := range oldDisp.Events {
+		if it.EventId > 0 {
+			oldByID[it.EventId] = it
+		}
+	}
+	pyByID := map[int64]PredictImminentPendingItem{}
+	for _, ev := range infer.Events {
+		if ev.EventId <= 0 || ev.NextAt <= 0 {
+			continue
+		}
+		if forecastClosed(ev.EventId, closed, cat) {
+			continue
+		}
+		pyByID[ev.EventId] = fromPythonEvent(ev, cat)
+	}
+
+	now := time.Now().Unix()
+	seen := map[int64]struct{}{}
+	displayEvents := make([]PredictImminentPendingItem, 0)
+	consider := func(eventID int64) {
+		if eventID <= 0 {
+			return
+		}
+		if _, ok := seen[eventID]; ok {
+			return
+		}
+		seen[eventID] = struct{}{}
+		if forecastClosed(eventID, closed, cat) {
+			return
+		}
+		old, hasOld := oldByID[eventID]
+		var neu *PredictImminentPendingItem
+		if item, ok := pyByID[eventID]; ok {
+			cp := item
+			neu = &cp
+		}
+		// 预约只合并用户约定时刻，不套 1 小时滚动。
+		if ev, ok := cat.byID[eventID]; ok && ev.IsAppointment == 1 {
+			return
+		}
+		if cat.rootID(eventID) != eventID {
+			if root, ok := cat.byID[cat.rootID(eventID)]; ok && root.IsAppointment == 1 {
+				return
+			}
+		}
+		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud)
+		if keep {
+			displayEvents = append(displayEvents, item)
+		}
+	}
+	for id := range oldByID {
+		consider(id)
+	}
+	for id := range pyByID {
+		consider(id)
+	}
+	for _, eid := range cat.appointmentIDs() {
+		if forecastClosed(eid, closed, cat) {
+			continue
+		}
+		nextAt := fetchAppointmentNextAt(ctx, deviceNo, eid)
+		if nextAt <= 0 {
+			if old, ok := oldByID[eid]; ok && old.NextAt > 0 {
+				nextAt = old.NextAt
+			}
+		}
+		if nextAt <= 0 {
+			continue
+		}
+		row := PredictImminentPendingItem{EventId: eid, NextAt: nextAt, Title: cat.title(eid)}
+		displayEvents = append(displayEvents, row)
+	}
+	sort.Slice(displayEvents, func(i, j int) bool { return displayEvents[i].NextAt < displayEvents[j].NextAt })
+
+	etas := make([]PredictActiveEtaItem, 0, len(infer.ActiveEtas))
+	for _, eta := range infer.ActiveEtas {
+		if eta.LeafEventId <= 0 || eta.StartAt <= 0 {
+			continue
+		}
+		root := eta.RootEventId
+		if root <= 0 {
+			root = eta.LeafEventId
+		}
+		etas = append(etas, PredictActiveEtaItem{
+			RootEventId: root,
+			LeafEventId: eta.LeafEventId,
+			HistoryId:   eta.HistoryId,
+			Title:       eta.Title,
+			StartAt:     eta.StartAt,
+			ExpectEndAt: eta.ExpectEndAt,
+		})
+	}
+	alerts := buildPredictProAlerts(displayEvents, now)
+	pending := pendingFromDisplay(displayEvents)
+
+	if pendingKey, kerr := cachekit.PredictProImminentPendingKey(deviceNo); kerr == nil {
+		if len(pending) == 0 {
+			_ = predictImminentCache.Del(ctx, pendingKey)
+		} else if werr := writePredictProJSON(ctx, pendingKey, pending); werr != nil {
+			glog.Warningf(ctx, "[predict-pro] set pending failed deviceNoLen=%d err=%v", len(deviceNo), werr)
+			markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+			return
+		}
+	}
+	if alertKey, kerr := cachekit.PredictProAlertsKey(deviceNo); kerr == nil {
+		_ = writePredictProJSON(ctx, alertKey, alerts)
+	}
+	if etaKey, kerr := cachekit.PredictProActiveEtaKey(deviceNo); kerr == nil {
+		_ = writePredictProJSON(ctx, etaKey, etas)
+	}
+	disp := PredictProDisplay{
+		Events:        displayEvents,
+		Alerts:        alerts,
+		ActiveEtas:    etas,
+		DisplayStatus: PredictProDisplayReady,
+		Message:       predictProDisplayMessage(PredictProDisplayReady, ""),
+		SampleCount:   infer.SampleCount,
+		SampleGate:    30,
+	}
+	if dispKey, kerr := cachekit.PredictProDisplayKey(deviceNo); kerr == nil {
+		if werr := writePredictProJSON(ctx, dispKey, disp); werr != nil {
+			glog.Warningf(ctx, "[predict-pro] set display failed deviceNoLen=%d err=%v", len(deviceNo), werr)
+			markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+			return
+		}
+	}
+	publishPredictProDelays(ctx, deviceNo, pending)
+	refreshUnifiedLiveActivity(ctx, deviceNo)
+	publishPredictProDisplay(ctx, deviceNo, disp)
+	if req.WxID > 0 {
+		ApplyPredictProAfterWrite(ctx, deviceNo, req.WxID)
+	}
+}
