@@ -2,6 +2,7 @@ package gatewayapp
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -95,6 +96,25 @@ func (h *PredictProSSEHub) Unregister(deviceNo string, conn *PredictProSSEConn) 
 	}
 }
 
+// predictProSSEPayloadForConn Hub 连接保留失败定位字段；App 连接去掉这些字段。
+func predictProSSEPayloadForConn(wxID int64, payload string) string {
+	if wxID <= 0 {
+		return payload
+	}
+	var obj map[string]interface{}
+	if json.Unmarshal([]byte(payload), &obj) != nil {
+		return payload
+	}
+	delete(obj, "displayFailReason")
+	delete(obj, "displayFailMessage")
+	delete(obj, "displayFailDetail")
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return payload
+	}
+	return string(raw)
+}
+
 // Broadcast 向该设备 Hub 连接与仍合格的 App 连接推送展示帧。
 func (h *PredictProSSEHub) Broadcast(ctx context.Context, deviceNo, payload string) {
 	h.mu.RLock()
@@ -112,7 +132,8 @@ func (h *PredictProSSEHub) Broadcast(ctx context.Context, deviceNo, payload stri
 				continue
 			}
 		}
-		if err := conn.WriteEvent("predict-pro", payload); err != nil {
+		frame := predictProSSEPayloadForConn(conn.WxID, payload)
+		if err := conn.WriteEvent("predict-pro", frame); err != nil {
 			glog.Warningf(ctx, "[gateway-app-predict-pro-sse] 下发失败 deviceNo=%s err=%v", deviceNo, err)
 			conn.Close()
 		}

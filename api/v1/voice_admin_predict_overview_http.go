@@ -45,13 +45,16 @@ type VoiceAdminPredictDeviceOverviewML struct {
 
 // VoiceAdminPredictDeviceOverviewGetRes 管理端总览响应。
 type VoiceAdminPredictDeviceOverviewGetRes struct {
-	Accounts          []VoiceAdminPredictDeviceOverviewAccount `json:"accounts"`
-	AccountsTruncated bool                                     `json:"accountsTruncated"`
-	BasicEvents       []PredictImminentPendingEventItem        `json:"basicEvents"`
-	ProEvents         []PredictImminentPendingEventItem        `json:"proEvents"`
-	ProAlerts         []VoiceAdminPredictDeviceOverviewAlert   `json:"proAlerts"`
-	ProActiveEtas     []PredictActiveEtaItem                   `json:"proActiveEtas"`
-	DisplayStatus     string                                   `json:"displayStatus"`
-	DisplayMessage    string                                   `json:"displayMessage"`
-	ML                VoiceAdminPredictDeviceOverviewML        `json:"ml"`
+	Accounts           []VoiceAdminPredictDeviceOverviewAccount `json:"accounts"`
+	AccountsTruncated  bool                                     `json:"accountsTruncated"`
+	BasicEvents        []PredictImminentPendingEventItem        `json:"basicEvents"`
+	ProEvents          []PredictImminentPendingEventItem        `json:"proEvents"`
+	ProAlerts          []VoiceAdminPredictDeviceOverviewAlert   `json:"proAlerts"`
+	ProActiveEtas      []PredictActiveEtaItem                   `json:"proActiveEtas"`
+	DisplayStatus      string                                   `json:"displayStatus"`
+	DisplayMessage     string                                   `json:"displayMessage"`
+	DisplayFailReason  string                                   `json:"displayFailReason,omitempty"`
+	DisplayFailMessage string                                   `json:"displayFailMessage,omitempty"`
+	DisplayFailDetail  string                                   `json:"displayFailDetail,omitempty"`
+	ML                 VoiceAdminPredictDeviceOverviewML        `json:"ml"`
 }

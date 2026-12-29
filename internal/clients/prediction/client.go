@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -89,14 +88,18 @@ type StatusResult struct {
 	LastLearnedStartTime int    `json:"lastLearnedStartTime"`
 }
 
+func envInternalSecret() string {
+	return strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
+}
+
 func predictionBase() (string, string, error) {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("PYTHON_PREDICTION_URL")), "/")
 	if base == "" {
-		return "", "", gerror.NewCode(gcode.CodeInternalError, "未配置 PYTHON_PREDICTION_URL")
+		return "", "", newCallError(FailKindUnconfigured, 0, "未配置 PYTHON_PREDICTION_URL", nil)
 	}
-	secret := strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
+	secret := envInternalSecret()
 	if secret == "" {
-		return "", "", gerror.NewCode(gcode.CodeInternalError, "未配置 DEVICE_GATEWAY_INTERNAL_SECRET")
+		return "", "", newCallError(FailKindUnconfigured, 0, "未配置 DEVICE_GATEWAY_INTERNAL_SECRET", nil)
 	}
 	return base, secret, nil
 }
@@ -115,13 +118,13 @@ func getJSON(ctx context.Context, path string, timeout time.Duration) ([]byte, e
 	resp, err := client.Do(req)
 	if err != nil {
 		glog.Warningf(ctx, "[clients/prediction] %s 调用失败 err=%v", path, err)
-		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction 调用失败")
+		return nil, newCallError(FailKindUnreachable, 0, err.Error(), err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		glog.Warningf(ctx, "[clients/prediction] %s HTTP=%d body=%s", path, resp.StatusCode, string(body))
-		return nil, gerror.NewCode(gcode.CodeInternalError, fmt.Sprintf("prediction HTTP %d", resp.StatusCode))
+		return nil, newCallError(FailKindHTTP, resp.StatusCode, ExtractPythonDetail(body), nil)
 	}
 	return body, nil
 }
@@ -142,13 +145,13 @@ func postJSON(ctx context.Context, path string, payload interface{}, timeout tim
 	resp, err := client.Do(req)
 	if err != nil {
 		glog.Warningf(ctx, "[clients/prediction] %s 调用失败 err=%v", path, err)
-		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction 调用失败")
+		return nil, newCallError(FailKindUnreachable, 0, err.Error(), err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		glog.Warningf(ctx, "[clients/prediction] %s HTTP=%d body=%s", path, resp.StatusCode, string(body))
-		return nil, gerror.NewCode(gcode.CodeInternalError, fmt.Sprintf("prediction HTTP %d", resp.StatusCode))
+		return nil, newCallError(FailKindHTTP, resp.StatusCode, ExtractPythonDetail(body), nil)
 	}
 	return body, nil
 }
@@ -198,6 +201,10 @@ type DeliverNotify struct {
 
 // DeliverJSON 通知 python-prediction 学习推理并取回预测 JSON。调用方通常异步触发。
 func DeliverJSON(ctx context.Context, n DeliverNotify) (*InferResult, error) {
+	return deliverJSON(ctx, n, 120*time.Second)
+}
+
+func deliverJSON(ctx context.Context, n DeliverNotify, timeout time.Duration) (*InferResult, error) {
 	dn := strings.TrimSpace(n.DeviceNo)
 	if dn == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
@@ -217,13 +224,13 @@ func DeliverJSON(ctx context.Context, n DeliverNotify) (*InferResult, error) {
 		payload["startTime"] = n.StartTime
 		payload["endTime"] = n.EndTime
 	}
-	body, err := postJSON(ctx, "/v1/internal/deliver", payload, 120*time.Second)
+	body, err := postJSON(ctx, "/v1/internal/deliver", payload, timeout)
 	if err != nil {
 		return nil, err
 	}
 	var out InferResult
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, gerror.WrapCode(gcode.CodeInternalError, err, "prediction deliver 解析失败")
+		return nil, newCallError(FailKindParse, 0, err.Error(), err)
 	}
 	if out.Events == nil {
 		out.Events = []EventPredict{}

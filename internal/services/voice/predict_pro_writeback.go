@@ -268,9 +268,18 @@ func writePredictProJSON(ctx context.Context, key string, v interface{}) error {
 }
 
 func markPredictProDisplay(ctx context.Context, deviceNo, status, reason string) {
+	markPredictProDisplayFail(ctx, deviceNo, status, reason, "", "")
+}
+
+func markPredictProDisplayFail(ctx context.Context, deviceNo, status, incompleteReason, failReason, failDetail string) {
 	cur, _ := LoadPredictProDisplay(ctx, deviceNo)
 	cur.DisplayStatus = status
-	cur.Message = predictProDisplayMessage(status, reason)
+	cur.Message = predictProDisplayMessage(status, incompleteReason)
+	if status == PredictProDisplayFailed {
+		applyPredictProDisplayFail(&cur, failReason, failDetail)
+	} else {
+		clearPredictProDisplayFail(&cur)
+	}
 	if key, err := cachekit.PredictProDisplayKey(deviceNo); err == nil {
 		_ = writePredictProJSON(ctx, key, cur)
 	}
@@ -278,16 +287,7 @@ func markPredictProDisplay(ctx context.Context, deviceNo, status, reason string)
 }
 
 func publishPredictProDisplay(ctx context.Context, deviceNo string, disp PredictProDisplay) {
-	payload, err := json.Marshal(map[string]interface{}{
-		"deviceNo":      deviceNo,
-		"events":        disp.Events,
-		"alerts":        disp.Alerts,
-		"activeEtas":    disp.ActiveEtas,
-		"displayStatus": disp.DisplayStatus,
-		"message":       disp.Message,
-		"sampleCount":   disp.SampleCount,
-		"sampleGate":    disp.SampleGate,
-	})
+	payload, err := json.Marshal(predictProNotifyPayload(deviceNo, disp))
 	if err != nil {
 		return
 	}
@@ -482,7 +482,8 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	cud := isPredictProCUD(req.Mutation)
 	if err != nil || infer == nil {
 		glog.Warningf(ctx, "[predict-pro] deliver json failed deviceNoLen=%d err=%v", len(deviceNo), err)
-		markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+		failReason, failDetail := classifyPredictProDeliverFail(err)
+		markPredictProDisplayFail(ctx, deviceNo, PredictProDisplayFailed, "", failReason, failDetail)
 		return
 	}
 	if !infer.Ready {
@@ -493,7 +494,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	closedIDs, ferr := LoadPredictForecastOffIDs(ctx, deviceNo)
 	if ferr != nil {
 		glog.Warningf(ctx, "[predict-pro] forecast-off unreadable deviceNoLen=%d err=%v", len(deviceNo), ferr)
-		markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+		markPredictProDisplayFail(ctx, deviceNo, PredictProDisplayFailed, "", PredictProFailForecastOffUnreadable, ferr.Error())
 		return
 	}
 	closed := map[int64]struct{}{}
@@ -603,7 +604,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			_ = predictImminentCache.Del(ctx, pendingKey)
 		} else if werr := writePredictProJSON(ctx, pendingKey, pending); werr != nil {
 			glog.Warningf(ctx, "[predict-pro] set pending failed deviceNoLen=%d err=%v", len(deviceNo), werr)
-			markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+			markPredictProDisplayFail(ctx, deviceNo, PredictProDisplayFailed, "", PredictProFailRedisPendingWrite, werr.Error())
 			return
 		}
 	}
@@ -622,10 +623,11 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		SampleCount:   infer.SampleCount,
 		SampleGate:    30,
 	}
+	clearPredictProDisplayFail(&disp)
 	if dispKey, kerr := cachekit.PredictProDisplayKey(deviceNo); kerr == nil {
 		if werr := writePredictProJSON(ctx, dispKey, disp); werr != nil {
 			glog.Warningf(ctx, "[predict-pro] set display failed deviceNoLen=%d err=%v", len(deviceNo), werr)
-			markPredictProDisplay(ctx, deviceNo, PredictProDisplayFailed, "")
+			markPredictProDisplayFail(ctx, deviceNo, PredictProDisplayFailed, "", PredictProFailRedisDisplayWrite, werr.Error())
 			return
 		}
 	}

@@ -51,15 +51,18 @@ type PredictDeviceOverviewML struct {
 
 // PredictDeviceOverview 设备预测总览。
 type PredictDeviceOverview struct {
-	Accounts          []PredictDeviceOverviewAccount `json:"accounts"`
-	AccountsTruncated bool                           `json:"accountsTruncated"`
-	BasicEvents       []PredictImminentPendingItem   `json:"basicEvents"`
-	ProEvents         []PredictImminentPendingItem   `json:"proEvents"`
-	ProAlerts         []PredictProAlert              `json:"proAlerts"`
-	ProActiveEtas     []PredictActiveEtaItem         `json:"proActiveEtas"`
-	DisplayStatus     string                         `json:"displayStatus"`
-	DisplayMessage    string                         `json:"displayMessage"`
-	ML                PredictDeviceOverviewML        `json:"ml"`
+	Accounts           []PredictDeviceOverviewAccount `json:"accounts"`
+	AccountsTruncated  bool                           `json:"accountsTruncated"`
+	BasicEvents        []PredictImminentPendingItem   `json:"basicEvents"`
+	ProEvents          []PredictImminentPendingItem   `json:"proEvents"`
+	ProAlerts          []PredictProAlert              `json:"proAlerts"`
+	ProActiveEtas      []PredictActiveEtaItem         `json:"proActiveEtas"`
+	DisplayStatus      string                         `json:"displayStatus"`
+	DisplayMessage     string                         `json:"displayMessage"`
+	DisplayFailReason  string                         `json:"displayFailReason,omitempty"`
+	DisplayFailMessage string                         `json:"displayFailMessage,omitempty"`
+	DisplayFailDetail  string                         `json:"displayFailDetail,omitempty"`
+	ML                 PredictDeviceOverviewML        `json:"ml"`
 }
 
 func mapPredictMLStatus(st *predictionclient.StatusResult, err error) PredictDeviceOverviewML {
@@ -152,7 +155,7 @@ func LoadPredictDeviceOverview(ctx context.Context, deviceNo string) (*PredictDe
 		glog.Warningf(ctx, "[predict-overview] status_err deviceNoLen=%d err=%v", len(deviceNo), stErr)
 	}
 
-	return &PredictDeviceOverview{
+	out := &PredictDeviceOverview{
 		Accounts:          accounts,
 		AccountsTruncated: truncated,
 		BasicEvents:       basic,
@@ -162,5 +165,22 @@ func LoadPredictDeviceOverview(ctx context.Context, deviceNo string) (*PredictDe
 		DisplayStatus:     disp.DisplayStatus,
 		DisplayMessage:    disp.Message,
 		ML:                mapPredictMLStatus(st, stErr),
-	}, nil
+	}
+	fillOverviewDisplayFail(out, disp)
+	return out, nil
+}
+
+func fillOverviewDisplayFail(out *PredictDeviceOverview, disp PredictProDisplay) {
+	if out == nil {
+		return
+	}
+	if strings.TrimSpace(disp.DisplayStatus) != PredictProDisplayFailed {
+		out.DisplayFailReason = ""
+		out.DisplayFailMessage = ""
+		out.DisplayFailDetail = ""
+		return
+	}
+	out.DisplayFailReason = disp.DisplayFailReason
+	out.DisplayFailMessage = disp.DisplayFailMessage
+	out.DisplayFailDetail = disp.DisplayFailDetail
 }

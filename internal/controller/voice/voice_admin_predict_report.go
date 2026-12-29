@@ -159,14 +159,17 @@ func (c *VoiceAdminPredictReportCtrl) DeviceOverviewGet(ctx context.Context, req
 		})
 	}
 	return &v1.VoiceAdminPredictDeviceOverviewGetRes{
-		Accounts:          accounts,
-		AccountsTruncated: ov.AccountsTruncated,
-		BasicEvents:       mapAdminPredictEvents(ov.BasicEvents),
-		ProEvents:         mapAdminPredictEvents(ov.ProEvents),
-		ProAlerts:         alerts,
-		ProActiveEtas:     etas,
-		DisplayStatus:     ov.DisplayStatus,
-		DisplayMessage:    ov.DisplayMessage,
+		Accounts:           accounts,
+		AccountsTruncated:  ov.AccountsTruncated,
+		BasicEvents:        mapAdminPredictEvents(ov.BasicEvents),
+		ProEvents:          mapAdminPredictEvents(ov.ProEvents),
+		ProAlerts:          alerts,
+		ProActiveEtas:      etas,
+		DisplayStatus:      ov.DisplayStatus,
+		DisplayMessage:     ov.DisplayMessage,
+		DisplayFailReason:  ov.DisplayFailReason,
+		DisplayFailMessage: ov.DisplayFailMessage,
+		DisplayFailDetail:  ov.DisplayFailDetail,
 		ML: v1.VoiceAdminPredictDeviceOverviewML{
 			State:                ov.ML.State,
 			Reason:               ov.ML.Reason,

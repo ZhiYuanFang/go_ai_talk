@@ -4,8 +4,10 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
+	predictionclient "hello/internal/clients/prediction"
 	"hello/internal/platform/cachekit"
 )
 
@@ -16,17 +18,28 @@ const (
 	PredictProDisplayUpdating   = "updating"
 	PredictProDisplayReady      = "ready"
 	PredictProDisplayFailed     = "failed"
+
+	PredictProFailPredictionUnconfigured = "prediction_unconfigured"
+	PredictProFailPredictionUnreachable  = "prediction_unreachable"
+	PredictProFailPredictionHTTP         = "prediction_http"
+	PredictProFailPredictionParse        = "prediction_parse"
+	PredictProFailForecastOffUnreadable  = "forecast_off_unreadable"
+	PredictProFailRedisPendingWrite      = "redis_pending_write"
+	PredictProFailRedisDisplayWrite      = "redis_display_write"
 )
 
 // PredictProDisplay 展示快照。
 type PredictProDisplay struct {
-	Events        []PredictImminentPendingItem `json:"events"`
-	Alerts        []PredictProAlert            `json:"alerts"`
-	ActiveEtas    []PredictActiveEtaItem       `json:"activeEtas"`
-	DisplayStatus string                       `json:"displayStatus"`
-	Message       string                       `json:"message"`
-	SampleCount   int                          `json:"sampleCount,omitempty"`
-	SampleGate    int                          `json:"sampleGate,omitempty"`
+	Events             []PredictImminentPendingItem `json:"events"`
+	Alerts             []PredictProAlert            `json:"alerts"`
+	ActiveEtas         []PredictActiveEtaItem       `json:"activeEtas"`
+	DisplayStatus      string                       `json:"displayStatus"`
+	Message            string                       `json:"message"`
+	SampleCount        int                          `json:"sampleCount,omitempty"`
+	SampleGate         int                          `json:"sampleGate,omitempty"`
+	DisplayFailReason  string                       `json:"displayFailReason,omitempty"`
+	DisplayFailMessage string                       `json:"displayFailMessage,omitempty"`
+	DisplayFailDetail  string                       `json:"displayFailDetail,omitempty"`
 }
 
 func predictProDisplayMessage(status, reason string) string {
@@ -77,7 +90,95 @@ func normalizePredictProDisplay(d PredictProDisplay) PredictProDisplay {
 	if strings.TrimSpace(d.Message) == "" {
 		d.Message = predictProDisplayMessage(d.DisplayStatus, "")
 	}
+	if strings.TrimSpace(d.DisplayStatus) != PredictProDisplayFailed {
+		d.DisplayFailReason = ""
+		d.DisplayFailMessage = ""
+		d.DisplayFailDetail = ""
+	}
 	return d
+}
+
+func predictProDisplayFailMessage(reason string) string {
+	switch strings.TrimSpace(reason) {
+	case PredictProFailPredictionUnconfigured:
+		return "预测服务未配置"
+	case PredictProFailPredictionUnreachable:
+		return "预测服务调用失败"
+	case PredictProFailPredictionHTTP:
+		return "预测服务返回错误"
+	case PredictProFailPredictionParse:
+		return "预测服务响应无法解析"
+	case PredictProFailForecastOffUnreadable:
+		return "关闭推演集合读不到"
+	case PredictProFailRedisPendingWrite:
+		return "Pro 推送待办写入失败"
+	case PredictProFailRedisDisplayWrite:
+		return "展示快照写入失败"
+	default:
+		return "这次预测更新失败"
+	}
+}
+
+func applyPredictProDisplayFail(d *PredictProDisplay, reason, detail string) {
+	if d == nil {
+		return
+	}
+	d.DisplayFailReason = strings.TrimSpace(reason)
+	d.DisplayFailMessage = predictProDisplayFailMessage(reason)
+	d.DisplayFailDetail = predictionclient.SanitizeFailDetail(detail)
+}
+
+func clearPredictProDisplayFail(d *PredictProDisplay) {
+	if d == nil {
+		return
+	}
+	d.DisplayFailReason = ""
+	d.DisplayFailMessage = ""
+	d.DisplayFailDetail = ""
+}
+
+func classifyPredictProDeliverFail(err error) (reason, detail string) {
+	if err == nil {
+		return PredictProFailPredictionParse, "prediction deliver 返回空结果"
+	}
+	var callErr *predictionclient.CallError
+	if errors.As(err, &callErr) && callErr != nil {
+		detail = callErr.Detail
+		if detail == "" {
+			detail = callErr.Error()
+		}
+		switch callErr.Kind {
+		case predictionclient.FailKindUnconfigured:
+			return PredictProFailPredictionUnconfigured, detail
+		case predictionclient.FailKindUnreachable:
+			return PredictProFailPredictionUnreachable, detail
+		case predictionclient.FailKindHTTP:
+			return PredictProFailPredictionHTTP, detail
+		case predictionclient.FailKindParse:
+			return PredictProFailPredictionParse, detail
+		}
+	}
+	return PredictProFailPredictionUnreachable, err.Error()
+}
+
+func predictProNotifyPayload(deviceNo string, disp PredictProDisplay) map[string]interface{} {
+	disp = normalizePredictProDisplay(disp)
+	payload := map[string]interface{}{
+		"deviceNo":      deviceNo,
+		"events":        disp.Events,
+		"alerts":        disp.Alerts,
+		"activeEtas":    disp.ActiveEtas,
+		"displayStatus": disp.DisplayStatus,
+		"message":       disp.Message,
+		"sampleCount":   disp.SampleCount,
+		"sampleGate":    disp.SampleGate,
+	}
+	if disp.DisplayStatus == PredictProDisplayFailed {
+		payload["displayFailReason"] = disp.DisplayFailReason
+		payload["displayFailMessage"] = disp.DisplayFailMessage
+		payload["displayFailDetail"] = disp.DisplayFailDetail
+	}
+	return payload
 }
 
 func displayHasNumbers(d PredictProDisplay) bool {

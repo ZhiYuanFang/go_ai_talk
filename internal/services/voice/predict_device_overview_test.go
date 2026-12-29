@@ -22,6 +22,36 @@ func TestMapPredictMLStatus(t *testing.T) {
 	}
 }
 
+func TestFillOverviewDisplayFail(t *testing.T) {
+	failed := PredictProDisplay{
+		DisplayStatus:      PredictProDisplayFailed,
+		DisplayFailReason:  PredictProFailPredictionHTTP,
+		DisplayFailMessage: "预测服务返回错误",
+		DisplayFailDetail:  "送达失败: boom",
+	}
+	out := &PredictDeviceOverview{}
+	fillOverviewDisplayFail(out, failed)
+	if out.DisplayFailReason != PredictProFailPredictionHTTP || out.DisplayFailDetail != "送达失败: boom" {
+		t.Fatalf("failed overview: %+v", out)
+	}
+
+	ready := PredictProDisplay{
+		DisplayStatus:      PredictProDisplayReady,
+		DisplayFailReason:  PredictProFailPredictionHTTP,
+		DisplayFailMessage: "预测服务返回错误",
+		DisplayFailDetail:  "old",
+	}
+	out = &PredictDeviceOverview{
+		DisplayFailReason:  "stale",
+		DisplayFailMessage: "stale",
+		DisplayFailDetail:  "stale",
+	}
+	fillOverviewDisplayFail(out, ready)
+	if out.DisplayFailReason != "" || out.DisplayFailMessage != "" || out.DisplayFailDetail != "" {
+		t.Fatalf("ready must not replay fail detail: %+v", out)
+	}
+}
+
 func TestOverviewDoesNotBackfillProFromBasic(t *testing.T) {
 	basic := []PredictImminentPendingItem{{EventId: 1, NextAt: 2, Title: "basic-row"}}
 	pro := []PredictImminentPendingItem{}

@@ -138,6 +138,7 @@
             <div class="hub-md-detail">
                 <h4 style="margin:0 0 6px;">Pro 版下次预测</h4>
                 <div id="predictOverviewDisplay" class="muted" style="margin:0 0 8px;line-height:1.6;">展示态：—</div>
+                <div id="predictOverviewDisplayFail" class="muted" style="display:none;margin:0 0 8px;line-height:1.6;"></div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
@@ -1012,11 +1013,32 @@
             return s || '未知';
         }
 
+        function applyPredictProDisplayFail(payload){
+            const failEl = document.getElementById('predictOverviewDisplayFail');
+            if(!failEl) return;
+            const rawStatus = String((payload && (payload.displayStatus || payload.display_status)) || '').toLowerCase();
+            if(rawStatus !== 'failed'){
+                failEl.style.display = 'none';
+                failEl.textContent = '';
+                return;
+            }
+            const failMsg = String((payload && (payload.displayFailMessage || payload.display_fail_message)) || '').trim();
+            const failDetail = String((payload && (payload.displayFailDetail || payload.display_fail_detail)) || '').trim();
+            const lines = [];
+            if(failMsg) lines.push('失败原因：' + failMsg);
+            else lines.push('失败原因：这次预测更新失败');
+            if(failDetail) lines.push('详情：' + failDetail);
+            failEl.textContent = lines.join('\n');
+            failEl.style.display = 'block';
+            failEl.style.whiteSpace = 'pre-line';
+        }
+
         function applyPredictProDisplayFrame(payload){
             const statusEl = document.getElementById('predictOverviewDisplay');
             const st = displayStatusLabel(payload && (payload.displayStatus || payload.display_status));
             const msg = String((payload && (payload.displayMessage || payload.message)) || '').trim();
             statusEl.textContent = '展示态：' + st + (msg ? ' · ' + msg : '');
+            applyPredictProDisplayFail(payload || {});
             renderOverviewEvents(payload && (payload.proEvents || payload.events), 'predictOverviewProBody', 'predictOverviewProEmpty', 'predictOverviewProWrap');
             if(payload && payload.ml){
                 document.getElementById('predictOverviewMl').innerHTML = overviewMlHtml(payload.ml);

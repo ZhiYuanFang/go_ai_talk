@@ -124,3 +124,88 @@ func TestNotifyDeliverAsyncDoesNotBlockCaller(t *testing.T) {
 		t.Fatal("异步通知未发出")
 	}
 }
+
+func TestDeliverJSONClassifiesFailures(t *testing.T) {
+	t.Run("unconfigured", func(t *testing.T) {
+		t.Setenv("PYTHON_PREDICTION_URL", "")
+		t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "s")
+		_, err := DeliverJSON(context.Background(), DeliverNotify{DeviceNo: "baby-a"})
+		var callErr *CallError
+		if err == nil || !asCallError(err, &callErr) || callErr.Kind != FailKindUnconfigured {
+			t.Fatalf("want unconfigured, got %v", err)
+		}
+	})
+
+	t.Run("timeout", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/internal/deliver", func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(300 * time.Millisecond)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ready":true}`))
+		})
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+		t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+		t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "deliver-secret")
+		_, err := deliverJSON(context.Background(), DeliverNotify{DeviceNo: "baby-a"}, 50*time.Millisecond)
+		var callErr *CallError
+		if err == nil || !asCallError(err, &callErr) || callErr.Kind != FailKindUnreachable {
+			t.Fatalf("want unreachable, got %v", err)
+		}
+		if strings.TrimSpace(callErr.Detail) == "" {
+			t.Fatal("timeout detail empty")
+		}
+	})
+
+	t.Run("http 502 detail", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/internal/deliver", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"detail":"送达失败: boom"}`))
+		})
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+		t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+		t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "deliver-secret")
+		_, err := DeliverJSON(context.Background(), DeliverNotify{DeviceNo: "baby-a"})
+		var callErr *CallError
+		if err == nil || !asCallError(err, &callErr) || callErr.Kind != FailKindHTTP {
+			t.Fatalf("want http, got %v", err)
+		}
+		if callErr.HTTPStatus != http.StatusBadGateway {
+			t.Fatalf("status=%d", callErr.HTTPStatus)
+		}
+		if !strings.Contains(callErr.Detail, "送达失败: boom") {
+			t.Fatalf("detail=%q", callErr.Detail)
+		}
+	})
+
+	t.Run("invalid json", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/internal/deliver", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{not-json`))
+		})
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+		t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+		t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "deliver-secret")
+		_, err := DeliverJSON(context.Background(), DeliverNotify{DeviceNo: "baby-a"})
+		var callErr *CallError
+		if err == nil || !asCallError(err, &callErr) || callErr.Kind != FailKindParse {
+			t.Fatalf("want parse, got %v", err)
+		}
+	})
+}
+
+func asCallError(err error, dest **CallError) bool {
+	if err == nil {
+		return false
+	}
+	e, ok := err.(*CallError)
+	if !ok {
+		return false
+	}
+	*dest = e
+	return true
+}
