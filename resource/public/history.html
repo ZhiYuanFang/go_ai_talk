@@ -241,6 +241,13 @@
                 <button id="addHistoryBtn" class="btn-primary" type="button">添加</button>
             </div>
         </div>
+        <div class="history-event-filter">
+            <div class="meta-row">
+                <span class="muted" id="historyEventFilterHint">按事件筛选：未勾选表示全部事件</span>
+                <button id="historyEventFilterClearBtn" class="btn-secondary" type="button">全部</button>
+            </div>
+            <div id="historyEventFilterList" class="history-event-filter-list"></div>
+        </div>
         <div class="table-wrap scroll-max-20">
             <table>
                 <thead>
@@ -413,6 +420,7 @@
         let historyPageSize = 20;
         let historyTotal = 0;
         let eventOptions = [];
+        let selectedHistoryEventIds = [];
         let currentBabyName = '';
         let currentSex = 1;
 
@@ -611,6 +619,7 @@
             fEventSelect.innerHTML = '';
             if(!eventOptions || eventOptions.length === 0){
                 fEventSelect.innerHTML = '<option value="">暂无事件可选</option>';
+                renderHistoryEventFilter();
                 return;
             }
             eventOptions.forEach(ev => {
@@ -624,6 +633,91 @@
                 fEventSelect.appendChild(opt);
             });
             syncEventUnitAndNumberReadonly();
+            renderHistoryEventFilter();
+        }
+
+        function eventParentId(ev){
+            const n = Number(ev && ev.parentId || 0);
+            return n > 0 ? n : 0;
+        }
+
+        function eventChildrenOf(parentId){
+            return (eventOptions || []).filter(ev => eventParentId(ev) === Number(parentId));
+        }
+
+        function expandHistoryEventSubtree(rootId, out, seen){
+            const id = Number(rootId || 0);
+            if(id <= 0 || seen[id]){ return; }
+            seen[id] = true;
+            out.push(id);
+            eventChildrenOf(id).forEach(child => expandHistoryEventSubtree(child.id, out, seen));
+        }
+
+        function historyFilterEventIds(){
+            const seen = {};
+            const out = [];
+            (selectedHistoryEventIds || []).forEach(id => expandHistoryEventSubtree(id, out, seen));
+            return out;
+        }
+
+        function updateHistoryEventFilterHint(){
+            const hint = document.getElementById('historyEventFilterHint');
+            if(!hint){ return; }
+            const n = (selectedHistoryEventIds || []).length;
+            hint.textContent = n > 0 ? ('按事件筛选：已选 ' + n + ' 项（含子事件）') : '按事件筛选：未勾选表示全部事件';
+        }
+
+        function renderHistoryEventFilter(){
+            const box = document.getElementById('historyEventFilterList');
+            if(!box){ return; }
+            const selected = {};
+            (selectedHistoryEventIds || []).forEach(id => { selected[String(id)] = true; });
+            box.innerHTML = '';
+            if(!eventOptions || eventOptions.length === 0){
+                box.innerHTML = '<span class="muted">暂无事件可选</span>';
+                updateHistoryEventFilterHint();
+                return;
+            }
+            const roots = eventOptions.filter(ev => eventParentId(ev) === 0);
+            const rest = eventOptions.filter(ev => eventParentId(ev) !== 0);
+            const ordered = [];
+            roots.forEach(root => {
+                ordered.push({ev: root, child: false});
+                eventChildrenOf(root.id).forEach(child => ordered.push({ev: child, child: true}));
+            });
+            rest.forEach(ev => {
+                if(!ordered.some(x => String(x.ev.id) === String(ev.id))){
+                    ordered.push({ev: ev, child: eventParentId(ev) !== 0});
+                }
+            });
+            ordered.forEach(item => {
+                const ev = item.ev;
+                const id = String(ev.id);
+                const label = document.createElement('label');
+                if(item.child){ label.className = 'is-child'; }
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.value = id;
+                cb.checked = !!selected[id];
+                cb.addEventListener('change', async () => {
+                    const next = [];
+                    box.querySelectorAll('input[type=checkbox]').forEach(el => {
+                        if(el.checked){ next.push(Number(el.value)); }
+                    });
+                    selectedHistoryEventIds = next.filter(n => n > 0);
+                    historyPage = 1;
+                    updateHistoryEventFilterHint();
+                    try{
+                        await loadHistory();
+                    }catch(e){
+                        meta.textContent = '筛选历史事件失败：' + (e.message || '未知错误');
+                    }
+                });
+                label.appendChild(cb);
+                label.appendChild(document.createTextNode(String(ev.name || ('事件#'+id))));
+                box.appendChild(label);
+            });
+            updateHistoryEventFilterHint();
         }
 
         async function loadHistory(){
@@ -632,6 +726,10 @@
                 page: String(historyPage),
                 pageSize: String(historyPageSize)
             });
+            const filterIds = historyFilterEventIds();
+            if(filterIds.length > 0){
+                query.set('eventIds', filterIds.join(','));
+            }
             const payload = asPagedListPayload(await api('/device/admin/api/history/list?' + query.toString()));
             const rows = payload.list || [];
             historyTotal = Number(payload.total || 0);
@@ -1386,6 +1484,19 @@
                 meta.textContent = '刷新历史事件失败：' + (e.message || '未知错误');
             }
         });
+        const historyEventFilterClearBtn = document.getElementById('historyEventFilterClearBtn');
+        if(historyEventFilterClearBtn){
+            historyEventFilterClearBtn.addEventListener('click', async () => {
+                selectedHistoryEventIds = [];
+                historyPage = 1;
+                renderHistoryEventFilter();
+                try{
+                    await loadHistory();
+                }catch(e){
+                    meta.textContent = '清空事件筛选失败：' + (e.message || '未知错误');
+                }
+            });
+        }
         document.getElementById('refreshPredictReportBtn').addEventListener('click', async () => {
             try{
                 await loadPredictReport();

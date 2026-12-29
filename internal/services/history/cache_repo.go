@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	historyListCacheTTL     = 60 * time.Second
+	historyListCacheTTL     = 6 * time.Hour
 	historyLatestCacheTTL   = 30 * time.Second
 	historyEventCacheTTL    = 10 * time.Minute
 	historyBirthdayCacheTTL = 10 * time.Minute
@@ -59,6 +59,7 @@ func (r *cacheRepo) setHistoryList(ctx context.Context, deviceNo string, items [
 	if err != nil {
 		return err
 	}
+	// CUD patch 成功后同样走本函数，TTL 续期为 6 小时。
 	return r.cache.SetEX(ctx, key, string(body), historyListCacheTTL)
 }
 

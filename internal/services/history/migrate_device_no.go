@@ -54,6 +54,7 @@ func delHistoryRedisBestEffort(ctx context.Context, deviceNo string) {
 		cachekit.HistoryListKey,
 		cachekit.HistoryLatestKey,
 		cachekit.HistoryVersionKey,
+		cachekit.PredictMlHistoryKey,
 	} {
 		key, err := keyFn(deviceNo)
 		if err != nil || key == "" {

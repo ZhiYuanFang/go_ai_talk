@@ -104,8 +104,13 @@ func ListDeviceHistory(ctx context.Context, deviceNo string) ([]entity.History, 
 }
 
 // ListDeviceHistoryPage 分页查询设备历史记录。
-// 外部列表页只需要当前页数据与总数，避免复用全量缓存返回过多数据。
+// 优先读全量 list 缓存，命中后按 id 倒序切页；miss 时回源 MySQL 并回填。
 func ListDeviceHistoryPage(ctx context.Context, deviceNo string, page int, pageSize int) (contracts.HistoryPageResult, error) {
+	return ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, nil)
+}
+
+// ListDeviceHistoryPageFiltered 运维分页列表；eventIds 非空时在全量缓存上内存过滤后切页。
+func ListDeviceHistoryPageFiltered(ctx context.Context, deviceNo string, page int, pageSize int, eventIds []int64) (contracts.HistoryPageResult, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if page <= 0 {
 		page = 1
@@ -119,29 +124,30 @@ func ListDeviceHistoryPage(ctx context.Context, deviceNo string, page int, pageS
 	if deviceNo == "" {
 		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: page, PageSize: pageSize}, nil
 	}
-	total, err := dao.History.Ctx(ctx).
-		Where(dao.History.Columns().DeviceNo, deviceNo).
-		Count()
+	items, err := ListDeviceHistory(ctx, deviceNo)
 	if err != nil {
 		return contracts.HistoryPageResult{}, err
 	}
-	if total == 0 {
-		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: page, PageSize: pageSize}, nil
+	return pageCachedHistory(filterHistoryByEventIDs(items, eventIds), page, pageSize), nil
+}
+
+func uniquePositiveEventIDs(eventIds []int64) []int64 {
+	if len(eventIds) == 0 {
+		return nil
 	}
-	rows, err := dao.History.Ctx(ctx).
-		Fields(historyListSelectFields()...).
-		Where(dao.History.Columns().DeviceNo, deviceNo).
-		OrderDesc(dao.History.Columns().Id).
-		Page(page, pageSize).
-		All()
-	if err != nil {
-		return contracts.HistoryPageResult{}, err
+	seen := make(map[int64]struct{}, len(eventIds))
+	out := make([]int64, 0, len(eventIds))
+	for _, id := range eventIds {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
 	}
-	items := make([]entity.History, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, historyRowToEntity(row))
-	}
-	return contracts.HistoryPageResult{List: items, Total: total, Page: page, PageSize: pageSize}, nil
+	return out
 }
 
 // ListLatestDeviceHistoryByEvent 纯 history：每 event_id 取 start_time 最大的一条（含未闭合）。
@@ -278,7 +284,7 @@ func EndLatestDeviceHistoryIfMatch(ctx context.Context, deviceNo string, eventID
 	bumpPieceCacheEpoch(ctx, deviceNo)
 	publishHistoryChange(ctx, deviceNo, "update", historyToNotifyPayload(ctx, open))
 	// 闭合旁路：仅 Del pending；LA 由后续预测 PUT / 到点触发（不再 CUD Refresh）。
-	afterHistoryMutationLiveActivity(ctx, deviceNo)
+	afterHistoryMutationLiveActivityUpdated(ctx, open)
 	return true, nil
 }
 
@@ -448,7 +454,7 @@ func AddDeviceHistory(ctx context.Context, item entity.History) (int64, error) {
 		bumpPieceCacheEpoch(ctx, item.DeviceNo)
 		publishHistoryChange(ctx, item.DeviceNo, "create", historyToNotifyPayload(ctx, item))
 		createdNonAppt := !historyEventIsAppointment(ctx, item.EventId)
-		afterHistoryMutationLiveActivityCreated(ctx, item.DeviceNo, createdNonAppt)
+		afterHistoryMutationLiveActivityCreated(ctx, item, createdNonAppt)
 	}
 	return id, err
 }
@@ -498,7 +504,7 @@ func UpdateDeviceHistory(ctx context.Context, item entity.History) error {
 		bumpPieceCacheEpoch(ctx, item.DeviceNo)
 		publishHistoryChange(ctx, item.DeviceNo, "update", historyToNotifyPayload(ctx, item))
 		// 任意成功 Update：仅 Del pending；LA 等预测 PUT / 到点。
-		afterHistoryMutationLiveActivity(ctx, item.DeviceNo)
+		afterHistoryMutationLiveActivityUpdated(ctx, item)
 	}
 	return err
 }
@@ -586,7 +592,7 @@ func DeleteDeviceHistory(ctx context.Context, id int64, deviceNo string) error {
 			"deviceNo": deviceNo,
 		})
 		// 删除后：仅 Del pending；LA 等预测 PUT / 到点。
-		afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "delete", false)
+		afterHistoryMutationLiveActivityDeleted(ctx, deviceNo, id)
 	}
 	return err
 }
@@ -684,35 +690,9 @@ func ListDeviceHistoryPageV2(ctx context.Context, deviceNo string, page int, pag
 	if deviceNo == "" {
 		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: effectivePage, PageSize: effectivePageSize}, nil
 	}
-	countModel := dao.History.Ctx(ctx).Where(dao.History.Columns().DeviceNo, deviceNo)
-	listModel := dao.History.Ctx(ctx).
-		Fields(historyListSelectFields()...).
-		Where(dao.History.Columns().DeviceNo, deviceNo)
-	if startTime > 0 {
-		countModel = countModel.WhereGTE(dao.History.Columns().StartTime, startTime)
-		listModel = listModel.WhereGTE(dao.History.Columns().StartTime, startTime)
-	}
-	if endTime > 0 {
-		countModel = countModel.WhereLTE(dao.History.Columns().StartTime, endTime)
-		listModel = listModel.WhereLTE(dao.History.Columns().StartTime, endTime)
-	}
-	total, err := countModel.Count()
+	items, err := ListDeviceHistory(ctx, deviceNo)
 	if err != nil {
 		return contracts.HistoryPageResult{}, err
 	}
-	if total == 0 {
-		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: effectivePage, PageSize: effectivePageSize}, nil
-	}
-	rows, err := listModel.
-		OrderDesc(dao.History.Columns().Id).
-		Page(effectivePage, effectivePageSize).
-		All()
-	if err != nil {
-		return contracts.HistoryPageResult{}, err
-	}
-	items := make([]entity.History, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, historyRowToEntity(row))
-	}
-	return contracts.HistoryPageResult{List: items, Total: total, Page: effectivePage, PageSize: effectivePageSize}, nil
+	return pageCachedHistory(filterHistoryByStartTime(items, startTime, endTime), effectivePage, effectivePageSize), nil
 }

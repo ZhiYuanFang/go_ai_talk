@@ -691,6 +691,45 @@ device admin 变更 `event`/`action`/`user` 后，MUST 在写库成功后调用 
 - **WHEN** `getHistoryList` 未命中
 - **THEN** adapter MUST 查库并 `setHistoryList` 回填
 
+### Requirement: history 全量 list 缓存 TTL SHALL 为 6 小时
+
+`history:record:list:{deviceNo}` MUST 缓存该宝宝含预约的全量历史。该键 TTL MUST 为 6 小时。CUD patch 成功后 MUST 把 TTL 续期为 6 小时。filter、piece、latest 的既有 TTL 与路径 MUST 保持不变。
+
+#### Scenario: 回填与 CUD 后续期 6 小时
+
+- **WHEN** list 缓存 miss 后回填，或 CUD 成功 patch 该键
+- **THEN** `history:record:list:{deviceNo}` MUST 以 6 小时 TTL 写入
+
+### Requirement: v1/v2 历史翻页 SHALL 优先读全量 list 缓存
+
+`GET /device/history/api/list` 与 `GET /device/history/api/v2/list`（含后台带 eventIds 的分页）MUST 优先读全量 list 缓存。命中后 MUST 在服务端按既有分页、时间或事件过滤与 `id` 倒序切页。HTTP 路径、字段、分页参数与响应形状 MUST 保持不变。缓存 miss 时 MUST 回源 MySQL 回填全量后再切页。
+
+#### Scenario: 连续翻页命中缓存
+
+- **WHEN** 该宝宝全量 list 缓存仍有效，客户端连续请求两页 v1 或 v2 list
+- **THEN** 第二次 MUST NOT 再按页查询 MySQL
+- **AND** `list`/`total`/`page`/`pageSize` MUST 与既有契约一致
+
+#### Scenario: 翻页缓存未命中回源
+
+- **WHEN** 全量 list 缓存不存在，客户端请求 v1 或 v2 list
+- **THEN** 系统 MUST 从 MySQL 取得权威历史并回填
+- **AND** 响应 MUST 仍返回该次请求对应的分页结果
+
+### Requirement: Pro ML 历史窗 SHALL 由 Go 维护
+
+Go MUST 为有效 Pro 宝宝维护 `voice:predict:mlhistory:{deviceNo}`。窗内 MUST 为去掉预约后按 `startTime` 最近最多 1000 条非预约。该键 MUST 无 TTL。ensure 与切到 Pro 且需要训推时 MUST 先异步预热再通知 Python。history 非预约 CUD 后 MUST 维护该窗；窗 miss 且仍有有效 Pro 时 MUST 先重建再通知。预约新增 MUST NOT 改窗。该宝宝已无任何有效 Pro 绑定，或宝宝号迁移时 MUST 立刻删除该窗。开通、切轨与 CRUD HTTP MUST NOT 等待 Python 训推。
+
+#### Scenario: 开通后窗可读
+
+- **WHEN** 宝宝完成 Pro 开通 ensure
+- **THEN** 随后读取该宝宝 ML 窗 MUST 能得到当时近最多 1000 条非预约
+
+#### Scenario: 到期或迁移立刻删窗
+
+- **WHEN** 该宝宝全部绑定 wx 均已无有效 Pro，或宝宝号发生迁移
+- **THEN** Go MUST 删除对应 ML 窗
+
 ---
 
 ### Requirement: History 写入 MUST 反规范化事件单位

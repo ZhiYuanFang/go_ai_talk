@@ -154,25 +154,70 @@ func invalidateImminentPending(ctx context.Context, deviceNo string) {
 }
 
 // afterHistoryMutationLiveActivity history CUD 成功后：立刻作废双轨 imminent，不 Refresh。
-// 有有效 Pro 绑定时异步通知 Python 覆盖；此处 MUST NOT 等待 Python 写回。
+// 有有效 Pro 绑定时异步维护 ML 窗再通知 Python；此处 MUST NOT 等待 Python 写回。
 func afterHistoryMutationLiveActivity(ctx context.Context, deviceNo string) {
-	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "update", false)
+	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "update", false, nil, 0)
 }
 
-func afterHistoryMutationLiveActivityCreated(ctx context.Context, deviceNo string, createdNonAppointment bool) {
-	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "create", createdNonAppointment)
+func afterHistoryMutationLiveActivityCreated(ctx context.Context, item entity.History, createdNonAppointment bool) {
+	afterHistoryMutationLiveActivityMutation(ctx, item.DeviceNo, "create", createdNonAppointment, &item, item.Id)
 }
 
-func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool) {
+func afterHistoryMutationLiveActivityUpdated(ctx context.Context, item entity.History) {
+	afterHistoryMutationLiveActivityMutation(ctx, item.DeviceNo, "update", false, &item, item.Id)
+}
+
+func afterHistoryMutationLiveActivityDeleted(ctx context.Context, deviceNo string, id int64) {
+	afterHistoryMutationLiveActivityMutation(ctx, deviceNo, "delete", false, nil, id)
+}
+
+func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool, row *entity.History, historyID int64) {
 	invalidateImminentPending(ctx, deviceNo)
 	if !voiceclient.DeviceHasActivePredictProBinding(ctx, deviceNo) {
 		return
 	}
-	predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
-		DeviceNo:              strings.TrimSpace(deviceNo),
-		Mutation:              strings.TrimSpace(mutation),
-		CreatedNonAppointment: createdNonAppointment,
-	})
+	dn := strings.TrimSpace(deviceNo)
+	mut := strings.TrimSpace(mutation)
+	created := createdNonAppointment
+	notify := predictionclient.DeliverNotify{
+		DeviceNo:              dn,
+		Mutation:              mut,
+		CreatedNonAppointment: created,
+	}
+	if created && row != nil {
+		notify.HistoryID = row.Id
+		notify.EventID = row.EventId
+		notify.EventNumber = row.EventNumber
+		notify.StartTime = row.StartTime
+		notify.EndTime = row.EndTime
+	}
+	var rowCopy *entity.History
+	if row != nil {
+		cp := *row
+		rowCopy = &cp
+	}
+	hid := historyID
+	go func() {
+		bg, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		switch mut {
+		case "create":
+			if created && rowCopy != nil {
+				MaintainPredictMlHistoryOnCreate(bg, *rowCopy)
+			}
+		case "delete":
+			MaintainPredictMlHistoryOnDelete(bg, dn, hid)
+		default:
+			if rowCopy != nil {
+				MaintainPredictMlHistoryOnUpdate(bg, *rowCopy)
+			} else if err := WarmupPredictMlHistoryWindow(bg, dn); err != nil {
+				glog.Warningf(bg, "[history] ml window rebuild failed deviceNoLen=%d err=%v", len(dn), err)
+			}
+		}
+		if err := predictionclient.NotifyDeliver(bg, notify); err != nil {
+			glog.Warningf(bg, "[history] deliver notify failed deviceNoLen=%d err=%v", len(dn), err)
+		}
+	}()
 }
 
 // ScheduleRefreshBabyLiveActivity 同 deviceNo trailing 300ms 合并后再投影。

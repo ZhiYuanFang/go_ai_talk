@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
+	historyclient "hello/internal/clients/history"
 	predictionclient "hello/internal/clients/prediction"
 	"hello/internal/platform/cachekit"
 
@@ -84,19 +86,27 @@ func InvalidatePredictProImminent(ctx context.Context, deviceNo string) {
 	}
 }
 
-// NotifyPredictProDeliver 异步通知 Python 学习送达；失败只打日志，不写 Pro 键。
+// NotifyPredictProDeliver 异步预热 ML 窗后通知 Python 学习送达；失败只打日志，不写 Pro 键。
 func NotifyPredictProDeliver(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool, wxID int64) {
 	_ = ctx
 	deviceNo = strings.TrimSpace(deviceNo)
 	if deviceNo == "" {
 		return
 	}
-	predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
-		DeviceNo:              deviceNo,
-		Mutation:              strings.TrimSpace(mutation),
-		CreatedNonAppointment: createdNonAppointment,
-		WxID:                  wxID,
-	})
+	mut := strings.TrimSpace(mutation)
+	go func() {
+		bg, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		if err := historyclient.WarmupPredictMlHistoryWindow(bg, deviceNo); err != nil {
+			glog.Warningf(bg, "[predict-pro] ml window warmup failed deviceNoLen=%d err=%v", len(deviceNo), err)
+		}
+		predictionclient.NotifyDeliverAsync(predictionclient.DeliverNotify{
+			DeviceNo:              deviceNo,
+			Mutation:              mut,
+			CreatedNonAppointment: createdNonAppointment,
+			WxID:                  wxID,
+		})
+	}()
 }
 
 // NotifyPredictProRecompute 内部兼容入口：有有效 Pro 绑定才通知 Python，MUST NOT 写 Pro 键。

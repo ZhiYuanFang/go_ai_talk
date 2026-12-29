@@ -128,6 +128,19 @@ func ApplyPredictProExpiryRollback(ctx context.Context, deviceNo string, wxID in
 	}
 	refreshUnifiedLiveActivity(ctx, deviceNo)
 	catchUpImminentForWx(ctx, deviceNo, wxID, PredictRailBasic)
+	if !DeviceHasActivePredictProBinding(ctx, deviceNo) {
+		deletePredictMlHistoryWindow(ctx, deviceNo)
+	}
+}
+
+func deletePredictMlHistoryWindow(ctx context.Context, deviceNo string) {
+	key, err := cachekit.PredictMlHistoryKey(deviceNo)
+	if err != nil || key == "" {
+		return
+	}
+	if delErr := predictImminentCache.Del(ctx, key); delErr != nil {
+		glog.Warningf(ctx, "[predict-rail] del ml window failed deviceNoLen=%d err=%v", len(deviceNo), delErr)
+	}
 }
 
 // DeviceHasActivePredictProBinding 宝宝任一绑定 wx 持有有效 Pro。

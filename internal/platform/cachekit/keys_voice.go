@@ -120,6 +120,12 @@ func PredictProDisplayKey(deviceNo string) (string, error) {
 	return Key(DomainVoice, "predict", "prodisplay", strings.TrimSpace(deviceNo))
 }
 
+// PredictMlHistoryKey Pro/ML 专用历史窗 JSON；identifier=deviceNo。
+// 去掉预约后按 startTime 最近最多 1000 条非预约；无 TTL。Go 写、Python 只读。
+func PredictMlHistoryKey(deviceNo string) (string, error) {
+	return Key(DomainVoice, "predict", "mlhistory", strings.TrimSpace(deviceNo))
+}
+
 // PredictRailChoiceKey 某 wx 当前预测轨选用 basic|pro；identifier=wxId。无记录默认 basic。
 func PredictRailChoiceKey(wxID int64) (string, error) {
 	return Key(DomainVoice, "predict", "rail", strconv.FormatInt(wxID, 10))

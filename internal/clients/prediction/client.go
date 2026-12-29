@@ -187,6 +187,11 @@ type DeliverNotify struct {
 	Mutation              string
 	CreatedNonAppointment bool
 	WxID                  int64
+	HistoryID             int64
+	EventID               int64
+	EventNumber           int64
+	StartTime             int64
+	EndTime               int64
 }
 
 // NotifyDeliver 通知 python-prediction 学习推理并权威写 Pro Redis。调用方通常异步触发。
@@ -202,6 +207,13 @@ func NotifyDeliver(ctx context.Context, n DeliverNotify) error {
 	}
 	if n.WxID > 0 {
 		payload["wxId"] = n.WxID
+	}
+	if n.CreatedNonAppointment && n.HistoryID > 0 {
+		payload["historyId"] = n.HistoryID
+		payload["eventId"] = n.EventID
+		payload["eventNumber"] = n.EventNumber
+		payload["startTime"] = n.StartTime
+		payload["endTime"] = n.EndTime
 	}
 	_, err := postJSON(ctx, "/v1/internal/deliver", payload, 120*time.Second)
 	return err

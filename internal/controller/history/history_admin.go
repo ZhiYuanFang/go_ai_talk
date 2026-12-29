@@ -2,6 +2,7 @@ package historyctrl
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	v1 "hello/api/v1"
@@ -34,16 +35,49 @@ func (c *HistoryAdminCtrl) requireAdmin(ctx context.Context) error {
 	return nil
 }
 
+// parseAdminHistoryEventIds 解析逗号分隔事件 ID；空串/非法片段/非正数跳过。
+func parseAdminHistoryEventIds(raw string) []int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]int64, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		id, parseErr := strconv.ParseInt(p, 10, 64)
+		if parseErr != nil || id <= 0 {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
 // List GET /device/admin/api/history/list
 func (c *HistoryAdminCtrl) List(ctx context.Context, req *v1.DeviceAdminHistoryListReq) (res *v1.DeviceAdminHistoryListRes, err error) {
 	if err = c.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	out, err := c.inner.List(ctx, &v1.DeviceHistoryListReq{
-		DeviceNo: req.DeviceNo,
-		Page:     req.Page,
-		PageSize: req.PageSize,
-	})
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	page := req.Page
+	if page <= 0 {
+		page = 1
+	}
+	pageSize := req.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	out, err := histsvc.ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, parseAdminHistoryEventIds(req.EventIds))
 	if err != nil {
 		return nil, err
 	}

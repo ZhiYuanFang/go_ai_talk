@@ -1,8 +1,8 @@
 package historyctrl
 
 import (
-	"hello/internal/platform/httpmeta"
 	"context"
+	"hello/internal/platform/httpmeta"
 	"strings"
 
 	"hello/internal/services/history"
@@ -22,7 +22,7 @@ type HistoryInternalFeedingDayStatsReq struct {
 
 // HistoryInternalFeedingDayStatsRes 内部按日统计 data。
 type HistoryInternalFeedingDayStatsRes struct {
-	DeviceNo string                   `json:"deviceNo"`
+	DeviceNo string                    `json:"deviceNo"`
 	Days     []history.FeedingDayCount `json:"days"`
 }
 
@@ -53,6 +53,31 @@ func (c *HistoryInternalCtrl) NonAppointmentCount(ctx context.Context, req *Hist
 		return nil, err
 	}
 	return &HistoryInternalNonAppointmentCountRes{DeviceNo: deviceNo, Count: n}, nil
+}
+
+// HistoryInternalPredictMlWindowWarmupReq POST 内部预热 ML 窗。
+type HistoryInternalPredictMlWindowWarmupReq struct {
+	g.Meta   `path:"/history/internal/api/predict-ml-window/warmup" method:"post" tags:"history-internal" summary:"内部：预热宝宝 Pro ML 历史窗"`
+	DeviceNo string `json:"deviceNo" v:"required"`
+}
+
+// HistoryInternalPredictMlWindowWarmupRes 空 data。
+type HistoryInternalPredictMlWindowWarmupRes struct{}
+
+// PredictMlWindowWarmup POST /history/internal/api/predict-ml-window/warmup
+func (c *HistoryInternalCtrl) PredictMlWindowWarmup(ctx context.Context, req *HistoryInternalPredictMlWindowWarmupReq) (*HistoryInternalPredictMlWindowWarmupRes, error) {
+	r := ghttp.RequestFromCtx(ctx)
+	if r == nil || !httpmeta.ValidateInternalSecret(httpmeta.InternalSecretFromRequest(r)) {
+		return nil, gerror.NewCode(gcode.CodeNotAuthorized, "内部接口未授权")
+	}
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	if err := history.WarmupPredictMlHistoryWindow(ctx, deviceNo); err != nil {
+		return nil, err
+	}
+	return &HistoryInternalPredictMlWindowWarmupRes{}, nil
 }
 
 // FeedingDayStats GET /history/internal/api/feeding-day-stats

@@ -14,6 +14,7 @@ type DeviceAdminHistoryListReq struct {
 	DeviceNo string `json:"deviceNo" p:"deviceNo" dc:"设备号"`
 	Page     int    `json:"page" p:"page" dc:"页码，从 1 开始"`
 	PageSize int    `json:"pageSize" p:"pageSize" dc:"每页条数"`
+	EventIds string `json:"eventIds" p:"eventIds" dc:"可选，事件ID列表逗号分隔；空串不过滤。服务端精确匹配，不自动展开子树"`
 }
 
 // DeviceAdminHistoryListRes 设备历史分页响应。

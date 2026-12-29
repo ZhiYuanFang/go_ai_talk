@@ -1650,4 +1650,20 @@ active-eta PUT/清空 MUST NOT 触发 Live Activity Refresh。
 - **THEN** 总览 MUST 将训练态标为不可达并给出中文说明
 - **AND** MUST 仍返回已加载的基础与 Pro Redis 预测
 
+### Requirement: Pro deliver 新增通知 SHALL 携带该条历史字段
+
+history 非预约新增成功后，Go 调用 `POST /v1/internal/deliver` 且 `mutation=create` 时 MUST 携带该条 `historyId`、`eventId`、`eventNumber`、`startTime`、`endTime`。Go MUST 先维护 ML 窗再异步通知。CRUD HTTP MUST NOT 等待 Python。ensure 与切到 Pro 需训推时 MUST 先异步预热 ML 窗再通知。
+
+#### Scenario: 新增送达带行字段
+
+- **WHEN** 有效 Pro 宝宝成功新增一条非预约记录
+- **THEN** 随后 deliver 请求 MUST 含该条学习所需字段
+- **AND** CRUD HTTP MUST 已返回，MUST NOT 同步等待 Python 写回
+
+#### Scenario: 改删先维护窗再通知
+
+- **WHEN** 有效 Pro 宝宝成功修改或删除历史
+- **THEN** Go MUST 先更新或重建该宝宝 ML 窗
+- **AND** 再异步通知 Python 按窗复训
+
 ---
