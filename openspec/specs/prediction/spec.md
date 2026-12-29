@@ -1666,4 +1666,27 @@ history 非预约新增成功后，Go 调用 `POST /v1/internal/deliver` 且 `mu
 - **THEN** Go MUST 先更新或重建该宝宝 ML 窗
 - **AND** 再异步通知 Python 按窗复训
 
+### Requirement: 预测推演关闭根 SHALL 按宝宝上报并持久化
+
+已登录客户端 MUST 能按 `deviceNo` 全量上报当前关闭推演的根 `eventId` 集合。系统 MUST 暴露 `PUT /device/api/predict/forecast-off`。Go MUST 按宝宝覆盖写入 Redis 键 `voice:predict:forecastoff:{deviceNo}`，MUST NOT 按 `wxId` 分存，MUST NOT 设 TTL。键缺失 MUST 可读成空集合。空列表 MUST 表示全部根推演开启。上报成功且该宝宝仍有有效 Pro 绑定时，Go MUST 异步通知 prediction `deliver` 且 `mutation=none`，MUST NOT 等待 Python 完成才返回上报 HTTP。未登录 MUST 拒绝。Go MUST NOT 因该上报回写 Pro pending。history CUD 后既有 deliver 通知 MUST 仍发出，关闭集合由 Python 自行读取。
+
+#### Scenario: 关闭根上报后触发 Pro 重写
+
+- **WHEN** 已登录用户关闭某根推演并成功上报该宝宝关闭集合
+- **THEN** Go MUST 持久化该集合
+- **AND** MUST 异步通知 deliver 且 `mutation=none`
+- **AND** 上报 HTTP MUST 已返回，MUST NOT 同步等待 Python 写回
+
+#### Scenario: 空集合表示全部开启
+
+- **WHEN** 客户端上报关闭集合为空
+- **THEN** Go MUST 将该宝宝关闭根集合写成空列表
+- **AND** MUST NOT 仅因该次上报改写 Pro pending
+
+#### Scenario: CUD 仍通知 deliver 且不回写 Pro pending
+
+- **WHEN** 有效 Pro 宝宝成功新增、修改或删除历史
+- **THEN** Go MUST 仍异步通知 deliver
+- **AND** MUST NOT 自行把预测结果写入 Pro pending
+
 ---

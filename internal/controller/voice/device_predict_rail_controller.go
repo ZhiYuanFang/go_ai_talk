@@ -13,7 +13,7 @@ import (
 	"github.com/gogf/gf/v2/net/ghttp"
 )
 
-// DevicePredictRailController 预测轨选用与 Pro 快照（宿主 voice）。
+// DevicePredictRailController 预测轨选用、关闭推演上报与 Pro 快照（宿主 voice）。
 type DevicePredictRailController struct{}
 
 func predictWxIDFromReq(ctx context.Context) (int64, error) {
@@ -39,6 +39,22 @@ func (c *DevicePredictRailController) RailPut(ctx context.Context, req *v1.Devic
 		return nil, err
 	}
 	return &v1.DevicePredictRailPutRes{Rail: rail}, nil
+}
+
+// ForecastOffPut PUT /device/api/predict/forecast-off
+func (c *DevicePredictRailController) ForecastOffPut(ctx context.Context, req *v1.DevicePredictForecastOffPutReq) (*v1.DevicePredictForecastOffPutRes, error) {
+	wxID, err := predictWxIDFromReq(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := voice.PutPredictForecastOff(ctx, wxID, req.DeviceNo, req.EventIds)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	return &v1.DevicePredictForecastOffPutRes{EventIds: ids}, nil
 }
 
 // SnapshotGet GET /device/api/predict/pro/snapshot
