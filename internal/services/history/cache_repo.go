@@ -104,6 +104,16 @@ func (r *cacheRepo) delHistoryListKeyBestEffort(ctx context.Context, deviceNo st
 	}
 }
 
+func (r *cacheRepo) delHistoryLatestKeyBestEffort(ctx context.Context, deviceNo string) {
+	key, err := cachekit.HistoryLatestKey(deviceNo)
+	if err != nil {
+		return
+	}
+	if err := r.cache.Del(ctx, key); err != nil {
+		glog.Warningf(ctx, "history cache del latest key failed: deviceNo=%s err=%v", deviceNo, err)
+	}
+}
+
 func (r *cacheRepo) patchHistoryOnAdd(ctx context.Context, item entity.History) {
 	items, ok, err := r.getHistoryList(ctx, item.DeviceNo)
 	if err == nil && ok {

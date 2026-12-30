@@ -127,7 +127,13 @@ func (c *HistoryCtrl) ListV2(ctx context.Context, req *v2.DeviceHistoryListReq) 
 	if deviceNo == "" {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
 	}
-	result, err := c.Svc.ListHistoryPageV2(ctx, deviceNo, req.Page, req.PageSize, req.StartTime, req.EndTime, req.Limit)
+	rebuild := histsvc.HistoryRebuildTruthy(req.Rebuild)
+	if !rebuild {
+		if r := ghttp.RequestFromCtx(ctx); r != nil {
+			rebuild = histsvc.HistoryRebuildTruthy(r.Get("rebuild").String())
+		}
+	}
+	result, err := c.Svc.ListHistoryPageV2(ctx, deviceNo, req.Page, req.PageSize, req.StartTime, req.EndTime, req.Limit, rebuild)
 	if err != nil {
 		return nil, err
 	}

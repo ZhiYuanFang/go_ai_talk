@@ -16,6 +16,7 @@ type DeviceHistoryListReq struct {
 	StartTime int64  `json:"startTime" p:"startTime" dc:"开始时间，Unix 秒；0 表示不限制"`
 	EndTime   int64  `json:"endTime"   p:"endTime"   dc:"结束时间，Unix 秒；0 表示不限制"`
 	Limit     int    `json:"limit"     p:"limit"     dc:"返回条数上限；>0 时替代 pageSize，page 忽略"`
+	Rebuild   string `json:"rebuild"   p:"rebuild"   dc:"可选；1/true/yes 时先按 MySQL 重建 Redis 全量 list/latest 再切页"`
 }
 
 // DeviceHistoryListRes 设备历史列表 v2 响应，结构与 v1 完全一致。

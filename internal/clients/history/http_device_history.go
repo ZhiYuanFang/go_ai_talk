@@ -113,7 +113,7 @@ func (r *httpDeviceHistoryClient) ListHistoryFilter(ctx context.Context, deviceN
 	return resp.List, err
 }
 
-func (r *httpDeviceHistoryClient) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (contracts.HistoryPageResult, error) {
+func (r *httpDeviceHistoryClient) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (contracts.HistoryPageResult, error) {
 	if err := r.notReady(); err != nil {
 		return contracts.HistoryPageResult{}, err
 	}
@@ -136,6 +136,9 @@ func (r *httpDeviceHistoryClient) ListHistoryPageV2(ctx context.Context, deviceN
 	}
 	if limit > 0 {
 		query["limit"] = strconv.Itoa(limit)
+	}
+	if rebuild {
+		query["rebuild"] = "1"
 	}
 	t := r.targets
 	err := r.doJSON(ctx, http.MethodGet, r.historyBase, t.HistoryListV2Path(), query, nil, &resp)

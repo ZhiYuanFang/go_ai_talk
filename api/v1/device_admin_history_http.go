@@ -15,6 +15,7 @@ type DeviceAdminHistoryListReq struct {
 	Page     int    `json:"page" p:"page" dc:"页码，从 1 开始"`
 	PageSize int    `json:"pageSize" p:"pageSize" dc:"每页条数"`
 	EventIds string `json:"eventIds" p:"eventIds" dc:"可选，事件ID列表逗号分隔；空串不过滤。服务端精确匹配，不自动展开子树"`
+	Rebuild  string `json:"rebuild" p:"rebuild" dc:"可选；1/true/yes 时先按 MySQL 重建 Redis 全量 list/latest 再切页"`
 }
 
 // DeviceAdminHistoryListRes 设备历史分页响应。

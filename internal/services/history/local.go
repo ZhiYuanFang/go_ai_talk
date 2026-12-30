@@ -24,15 +24,15 @@ func (s *localService) ListHistory(ctx context.Context, deviceNo string) ([]enti
 }
 
 func (s *localService) ListHistoryPage(ctx context.Context, deviceNo string, page int, pageSize int) (contracts.HistoryPageResult, error) {
-	return ListDeviceHistoryPage(ctx, deviceNo, page, pageSize)
+	return ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, nil, false)
 }
 
 func (s *localService) ListHistoryFilter(ctx context.Context, deviceNo string, eventIds []int64, startTime int64, endTime int64, limit int, remark string, ignoreTimeRange bool) ([]entity.History, error) {
 	return ListDeviceHistoryFilter(ctx, deviceNo, eventIds, startTime, endTime, limit, remark, ignoreTimeRange)
 }
 
-func (s *localService) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (contracts.HistoryPageResult, error) {
-	return ListDeviceHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit)
+func (s *localService) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (contracts.HistoryPageResult, error) {
+	return ListDeviceHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit, rebuild)
 }
 
 func (s *localService) GetLatestHistory(ctx context.Context, deviceNo string) (entity.History, error) {
@@ -87,6 +87,18 @@ func ListDeviceHistory(ctx context.Context, deviceNo string) ([]entity.History, 
 	if cached, ok, err := historyCache.getHistoryList(ctx, deviceNo); err == nil && ok {
 		return cached, nil
 	}
+	items, err := queryDeviceHistoryFromDB(ctx, deviceNo)
+	if err != nil {
+		return nil, err
+	}
+	_ = historyCache.setHistoryList(ctx, deviceNo, items)
+	return items, nil
+}
+
+// queryDeviceHistoryFromDB 直查该宝宝全量历史（含预约），按 id 倒序。测试可替换。
+var queryDeviceHistoryFromDB = queryDeviceHistoryFromDBImpl
+
+func queryDeviceHistoryFromDBImpl(ctx context.Context, deviceNo string) ([]entity.History, error) {
 	rows, err := dao.History.Ctx(ctx).
 		Fields(historyListSelectFields()...).
 		Where(dao.History.Columns().DeviceNo, deviceNo).
@@ -99,18 +111,18 @@ func ListDeviceHistory(ctx context.Context, deviceNo string) ([]entity.History, 
 	for _, row := range rows {
 		items = append(items, historyRowToEntity(row))
 	}
-	_ = historyCache.setHistoryList(ctx, deviceNo, items)
 	return items, nil
 }
 
 // ListDeviceHistoryPage 分页查询设备历史记录。
 // 优先读全量 list 缓存，命中后按 id 倒序切页；miss 时回源 MySQL 并回填。
 func ListDeviceHistoryPage(ctx context.Context, deviceNo string, page int, pageSize int) (contracts.HistoryPageResult, error) {
-	return ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, nil)
+	return ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, nil, false)
 }
 
 // ListDeviceHistoryPageFiltered 运维分页列表；eventIds 非空时在全量缓存上内存过滤后切页。
-func ListDeviceHistoryPageFiltered(ctx context.Context, deviceNo string, page int, pageSize int, eventIds []int64) (contracts.HistoryPageResult, error) {
+// rebuild 为真时先按 MySQL 重建 list/latest，再切页。
+func ListDeviceHistoryPageFiltered(ctx context.Context, deviceNo string, page int, pageSize int, eventIds []int64, rebuild bool) (contracts.HistoryPageResult, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if page <= 0 {
 		page = 1
@@ -124,7 +136,7 @@ func ListDeviceHistoryPageFiltered(ctx context.Context, deviceNo string, page in
 	if deviceNo == "" {
 		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: page, PageSize: pageSize}, nil
 	}
-	items, err := ListDeviceHistory(ctx, deviceNo)
+	items, err := loadHistoryItemsForList(ctx, deviceNo, rebuild)
 	if err != nil {
 		return contracts.HistoryPageResult{}, err
 	}
@@ -665,7 +677,7 @@ func ListDeviceHistoryFilter(ctx context.Context, deviceNo string, eventIds []in
 // ListDeviceHistoryPageV2 分页查询设备历史记录 v2，支持时间范围和 limit 参数。
 // limit > 0 时用 limit 替代 pageSize，page 忽略（固定为1）。
 // startTime/endTime > 0 时按时间区间过滤。不传新参数时行为与 v1 完全一致。
-func ListDeviceHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (contracts.HistoryPageResult, error) {
+func ListDeviceHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (contracts.HistoryPageResult, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	effectivePage := page
 	effectivePageSize := pageSize
@@ -690,7 +702,7 @@ func ListDeviceHistoryPageV2(ctx context.Context, deviceNo string, page int, pag
 	if deviceNo == "" {
 		return contracts.HistoryPageResult{List: []entity.History{}, Total: 0, Page: effectivePage, PageSize: effectivePageSize}, nil
 	}
-	items, err := ListDeviceHistory(ctx, deviceNo)
+	items, err := loadHistoryItemsForList(ctx, deviceNo, rebuild)
 	if err != nil {
 		return contracts.HistoryPageResult{}, err
 	}

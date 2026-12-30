@@ -126,7 +126,7 @@ func (r *historyRemoteClient) ListHistoryFilter(ctx context.Context, deviceNo st
 	return resp.List, err
 }
 
-func (r *historyRemoteClient) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (contracts.HistoryPageResult, error) {
+func (r *historyRemoteClient) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (contracts.HistoryPageResult, error) {
 	if err := r.notReady(); err != nil {
 		return contracts.HistoryPageResult{}, err
 	}
@@ -149,6 +149,9 @@ func (r *historyRemoteClient) ListHistoryPageV2(ctx context.Context, deviceNo st
 	}
 	if limit > 0 {
 		query["limit"] = strconv.Itoa(limit)
+	}
+	if rebuild {
+		query["rebuild"] = "1"
 	}
 	t := r.targets
 	err := r.doJSON(ctx, http.MethodGet, r.historyBase, t.HistoryListV2Path(), query, nil, &resp)
@@ -542,15 +545,15 @@ func (a *switchAdapter) ListHistoryFilter(ctx context.Context, deviceNo string, 
 	return items, err
 }
 
-func (a *switchAdapter) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (contracts.HistoryPageResult, error) {
+func (a *switchAdapter) ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (contracts.HistoryPageResult, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	if !a.shouldUseRemote(deviceNo) {
-		return a.local.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit)
+		return a.local.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit, rebuild)
 	}
-	result, err := a.remote.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit)
+	result, err := a.remote.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit, rebuild)
 	if err != nil && a.cfg.failoverToLocal {
 		glog.Warningf(ctx, "history page v2 degrade source=remote->local deviceNo=%s page=%d pageSize=%d limit=%d err=%v", deviceNo, page, pageSize, limit, err)
-		return a.local.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit)
+		return a.local.ListHistoryPageV2(ctx, deviceNo, page, pageSize, startTime, endTime, limit, rebuild)
 	}
 	return result, err
 }

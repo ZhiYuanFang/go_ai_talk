@@ -182,7 +182,7 @@ type DeviceHistoryContract interface {
 	ListHistoryPage(ctx context.Context, deviceNo string, page int, pageSize int) (HistoryPageResult, error)
 	// ListHistoryFilter 多条件筛选历史；ignoreTimeRange 为真时忽略 startTime/endTime。
 	ListHistoryFilter(ctx context.Context, deviceNo string, eventIds []int64, startTime int64, endTime int64, limit int, remark string, ignoreTimeRange bool) ([]entity.History, error)
-	ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int) (HistoryPageResult, error)
+	ListHistoryPageV2(ctx context.Context, deviceNo string, page int, pageSize int, startTime int64, endTime int64, limit int, rebuild bool) (HistoryPageResult, error)
 	GetLatestHistory(ctx context.Context, deviceNo string) (entity.History, error)
 	// ListLatestHistoryByEvent 按 eventId 聚合最近一次发生（start_time 最大；含未闭合）；纯 history。
 	ListLatestHistoryByEvent(ctx context.Context, deviceNo string) ([]HistoryLatestByEventItem, error)

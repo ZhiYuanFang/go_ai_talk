@@ -77,7 +77,13 @@ func (c *HistoryAdminCtrl) List(ctx context.Context, req *v1.DeviceAdminHistoryL
 	if pageSize > 100 {
 		pageSize = 100
 	}
-	out, err := histsvc.ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, parseAdminHistoryEventIds(req.EventIds))
+	rebuild := histsvc.HistoryRebuildTruthy(req.Rebuild)
+	if !rebuild {
+		if r := ghttp.RequestFromCtx(ctx); r != nil {
+			rebuild = histsvc.HistoryRebuildTruthy(r.Get("rebuild").String())
+		}
+	}
+	out, err := histsvc.ListDeviceHistoryPageFiltered(ctx, deviceNo, page, pageSize, parseAdminHistoryEventIds(req.EventIds), rebuild)
 	if err != nil {
 		return nil, err
 	}

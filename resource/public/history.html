@@ -721,7 +721,7 @@
             updateHistoryEventFilterHint();
         }
 
-        async function loadHistory(){
+        async function loadHistory(rebuild){
             const query = new URLSearchParams({
                 deviceNo,
                 page: String(historyPage),
@@ -730,6 +730,9 @@
             const filterIds = historyFilterEventIds();
             if(filterIds.length > 0){
                 query.set('eventIds', filterIds.join(','));
+            }
+            if(rebuild){
+                query.set('rebuild', '1');
             }
             const payload = asPagedListPayload(await api('/device/admin/api/history/list?' + query.toString()));
             const rows = payload.list || [];
@@ -1500,7 +1503,7 @@
         });
         refreshHistoryBtn.addEventListener('click', async () => {
             try{
-                await loadHistory();
+                await loadHistory(true);
                 meta.textContent = '历史事件已刷新';
             }catch(e){
                 meta.textContent = '刷新历史事件失败：' + (e.message || '未知错误');
