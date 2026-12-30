@@ -180,14 +180,6 @@ func (c predictProCatalog) rootID(eventID int64) int64 {
 	return eventID
 }
 
-func (c predictProCatalog) isMergeRoot(eventID int64) bool {
-	ev, ok := c.byID[eventID]
-	if !ok || ev.ParentId > 0 || ev.MergePredict != 1 {
-		return false
-	}
-	return c.childCount[eventID] > 0
-}
-
 func (c predictProCatalog) appointmentIDs() []int64 {
 	out := make([]int64, 0)
 	for id, ev := range c.byID {
@@ -362,11 +354,8 @@ func fromPythonEvent(ev predictionclient.EventPredict, cat predictProCatalog) Pr
 	if item.ParentEventName == "" {
 		item.ParentEventName = cat.parentEventName(item.EventId)
 	}
-	if cat.isMergeRoot(item.EventId) {
-		item.ExpectKind = ""
-		item.ExpectDurationSec = 0
-		item.ExpectAmount = 0
-		item.ExpectUnit = ""
+	if ev.LeafEventId > 0 {
+		item.LeafEventId = ev.LeafEventId
 	}
 	return item
 }
@@ -574,6 +563,8 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			if root, ok := cat.byID[cat.rootID(eventID)]; ok && root.IsAppointment == 1 {
 				return
 			}
+			// 旧快照里的子桶不再作为 Pro 出口，裁定只按根。
+			return
 		}
 		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud)
 		if keep && isPredictUnixSecond(item.NextAt) {

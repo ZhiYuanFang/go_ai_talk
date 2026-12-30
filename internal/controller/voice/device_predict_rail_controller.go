@@ -81,21 +81,13 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 		DeviceNo: deviceNo,
 		Mutation: "none",
 	})
-	mergeRoots := predictProMergeRootIDs(ctx)
 	events := make([]v1.PredictImminentPendingEventItem, 0, len(disp.Events))
 	for _, it := range disp.Events {
 		item := v1.PredictImminentPendingEventItem{
 			EventId: it.EventId, NextAt: it.NextAt, Title: it.Title,
 			ParentEventName: it.ParentEventName, ExpectKind: it.ExpectKind,
 			ExpectDurationSec: it.ExpectDurationSec, ExpectAmount: it.ExpectAmount, ExpectUnit: it.ExpectUnit,
-			MissedTips: it.MissedTips,
-		}
-		if _, merge := mergeRoots[it.EventId]; merge {
-			// 合并根只出 nextAt，快照不得带 expect。
-			item.ExpectKind = ""
-			item.ExpectDurationSec = 0
-			item.ExpectAmount = 0
-			item.ExpectUnit = ""
+			MissedTips: it.MissedTips, LeafEventId: it.LeafEventId,
 		}
 		events = append(events, item)
 	}
@@ -123,28 +115,4 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 		SampleCount:   disp.SampleCount,
 		SampleGate:    disp.SampleGate,
 	}, nil
-}
-
-// predictProMergeRootIDs 根且 mergePredict=1 且确有直接子。
-func predictProMergeRootIDs(ctx context.Context) map[int64]struct{} {
-	out := map[int64]struct{}{}
-	events, err := voice.DeviceAdmin().ListEvents(ctx)
-	if err != nil {
-		return out
-	}
-	childCount := map[int64]int{}
-	for _, ev := range events {
-		if ev.ParentId > 0 {
-			childCount[ev.ParentId]++
-		}
-	}
-	for _, ev := range events {
-		if ev.Id <= 0 || ev.ParentId > 0 || ev.MergePredict != 1 {
-			continue
-		}
-		if childCount[ev.Id] > 0 {
-			out[ev.Id] = struct{}{}
-		}
-	}
-	return out
 }

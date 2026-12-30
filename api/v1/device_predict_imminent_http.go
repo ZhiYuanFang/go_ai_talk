@@ -16,6 +16,7 @@ type PredictImminentPendingEventItem struct {
 	ExpectAmount      float64 `json:"expectAmount,omitempty" dc:"预计用量；kind=amount 且 >0 时有效"`
 	ExpectUnit        string  `json:"expectUnit,omitempty" dc:"用量单位，如毫升；可空"`
 	MissedTips        []int64 `json:"missedTips,omitempty" dc:"最近漏记猜点 unix 秒，最多 3 个"`
+	LeafEventId       int64   `json:"leafEventId,omitempty" dc:"有子根的胜出子 eventId；无子可省略"`
 }
 
 // DevicePredictImminentPendingPutReq 全量替换宝宝待发生预测列表（最后写入赢）。

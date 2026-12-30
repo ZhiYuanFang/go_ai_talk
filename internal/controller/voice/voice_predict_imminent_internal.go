@@ -42,6 +42,7 @@ func (c *VoicePredictImminentInternalCtrl) Get(ctx context.Context, req *v1.Voic
 			ExpectDurationSec: it.ExpectDurationSec,
 			ExpectAmount:      it.ExpectAmount,
 			ExpectUnit:        it.ExpectUnit,
+			LeafEventId:       it.LeafEventId,
 		})
 	}
 	return &v1.VoiceInternalPredictImminentPendingGetRes{Events: out}, nil

@@ -70,6 +70,7 @@ type PredictImminentPendingItem struct {
 	LastStart         int64   `json:"lastStart,omitempty"`
 	MedianSec         int64   `json:"medianSec,omitempty"`
 	MissedTips        []int64 `json:"missedTips,omitempty"`
+	LeafEventId       int64   `json:"leafEventId,omitempty"`
 }
 
 // predictImminentFirePayload 延时消息体；消费时须与 Redis 中 eventId+nextAt 一致；expect 透传供拼 alert。

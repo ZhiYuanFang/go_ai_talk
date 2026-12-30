@@ -31,6 +31,7 @@ type EventPredict struct {
 	ExpectUnit        string  `json:"expectUnit,omitempty"`
 	LastStart         int64   `json:"lastStart,omitempty"`
 	MedianSec         int64   `json:"medianSec,omitempty"`
+	LeafEventId       int64   `json:"leafEventId,omitempty"`
 }
 
 // ActiveEtaPredict 推理给出的进行中 ETA，字段对齐基础 active-eta。

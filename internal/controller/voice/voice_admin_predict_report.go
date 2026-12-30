@@ -65,6 +65,7 @@ func (c *VoiceAdminPredictReportCtrl) ImminentPendingGet(ctx context.Context, re
 			ExpectDurationSec: it.ExpectDurationSec,
 			ExpectAmount:      it.ExpectAmount,
 			ExpectUnit:        it.ExpectUnit,
+			LeafEventId:       it.LeafEventId,
 		})
 	}
 	return &v1.VoiceAdminPredictImminentPendingGetRes{Events: out}, nil
@@ -110,6 +111,7 @@ func mapAdminPredictEvents(list []voice.PredictImminentPendingItem) []v1.Predict
 			ExpectDurationSec: it.ExpectDurationSec,
 			ExpectAmount:      it.ExpectAmount,
 			ExpectUnit:        it.ExpectUnit,
+			LeafEventId:       it.LeafEventId,
 		})
 	}
 	return out
