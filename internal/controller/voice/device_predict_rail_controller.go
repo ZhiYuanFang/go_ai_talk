@@ -88,6 +88,7 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 			ParentEventName: it.ParentEventName, ExpectKind: it.ExpectKind,
 			ExpectDurationSec: it.ExpectDurationSec, ExpectAmount: it.ExpectAmount, ExpectUnit: it.ExpectUnit,
 			MissedTips: it.MissedTips, LeafEventId: it.LeafEventId,
+			RootEventId: it.RootEventId, LastStart: it.LastStart,
 		}
 		events = append(events, item)
 	}
