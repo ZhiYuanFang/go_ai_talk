@@ -407,7 +407,7 @@ func fromPythonEvent(ev predictionclient.EventPredict, cat predictProCatalog) Pr
 		ParentEventName:   strings.TrimSpace(ev.ParentEventName),
 		ExpectKind:        strings.TrimSpace(ev.ExpectKind),
 		ExpectDurationSec: ev.ExpectDurationSec,
-		ExpectAmount:      ev.ExpectAmount,
+		ExpectAmount:      roundExpectAmount(ev.ExpectAmount),
 		ExpectUnit:        strings.TrimSpace(ev.ExpectUnit),
 		LastStart:         ev.LastStart,
 		MedianSec:         ev.MedianSec,
@@ -422,7 +422,7 @@ func fromPythonEvent(ev predictionclient.EventPredict, cat predictProCatalog) Pr
 	if ev.LeafEventId > 0 {
 		item.LeafEventId = ev.LeafEventId
 	}
-	return normalizePredictProLeafIdentity(item, pythonEventRootID(ev, cat), cat)
+	return applyIntegerExpectAmount(normalizePredictProLeafIdentity(item, pythonEventRootID(ev, cat), cat))
 }
 
 func newOccurrence(old, neu PredictImminentPendingItem, cud bool) bool {
@@ -590,9 +590,10 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	oldDisp, _ := LoadPredictProDisplay(ctx, deviceNo)
 	oldByID := map[int64]PredictImminentPendingItem{}
 	for _, it := range oldDisp.Events {
-		root := pendingItemRootID(it, cat)
-		if root > 0 {
-			oldByID[root] = it
+		// 旧一根一条先还原成叶子身份，再按叶裁定。
+		norm := normalizePredictProLeafIdentity(it, pendingItemRootID(it, cat), cat)
+		if norm.EventId > 0 {
+			oldByID[norm.EventId] = norm
 		}
 	}
 	pyByID := map[int64]PredictImminentPendingItem{}
@@ -600,38 +601,42 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		if ev.EventId <= 0 || !isPredictUnixSecond(ev.NextAt) {
 			continue
 		}
-		root := pythonEventRootID(ev, cat)
-		if root <= 0 {
+		item := fromPythonEvent(ev, cat)
+		if item.EventId <= 0 {
 			continue
 		}
 		// 关闭根仍进入展示裁定，便于重新打开后立刻显示。
-		pyByID[root] = fromPythonEvent(ev, cat)
+		pyByID[item.EventId] = item
 	}
 
 	now := time.Now().Unix()
 	seen := map[int64]struct{}{}
 	displayEvents := make([]PredictImminentPendingItem, 0)
-	consider := func(rootID int64) {
-		if rootID <= 0 {
+	consider := func(eventID int64) {
+		if eventID <= 0 {
 			return
 		}
-		if _, ok := seen[rootID]; ok {
+		if _, ok := seen[eventID]; ok {
 			return
 		}
-		seen[rootID] = struct{}{}
-		old, hasOld := oldByID[rootID]
+		seen[eventID] = struct{}{}
+		old, hasOld := oldByID[eventID]
 		var neu *PredictImminentPendingItem
-		if item, ok := pyByID[rootID]; ok {
+		if item, ok := pyByID[eventID]; ok {
 			cp := item
 			neu = &cp
 		}
 		// 预约只合并用户约定时刻，不套 1 小时滚动。
-		if ev, ok := cat.byID[rootID]; ok && ev.IsAppointment == 1 {
+		if ev, ok := cat.byID[eventID]; ok && ev.IsAppointment == 1 {
+			return
+		}
+		if ev, ok := cat.byID[cat.rootID(eventID)]; ok && ev.IsAppointment == 1 {
 			return
 		}
 		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud)
 		if keep && isPredictUnixSecond(item.NextAt) {
-			displayEvents = append(displayEvents, normalizePredictProLeafIdentity(item, rootID, cat))
+			rootID := pendingItemRootID(item, cat)
+			displayEvents = append(displayEvents, applyIntegerExpectAmount(normalizePredictProLeafIdentity(item, rootID, cat)))
 		}
 	}
 	for id := range oldByID {

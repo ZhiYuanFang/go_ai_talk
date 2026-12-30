@@ -129,6 +129,7 @@ func SyncPredictImminentPending(ctx context.Context, wxID int64, deviceNo string
 		}
 		it.Title = strings.TrimSpace(it.Title)
 		it.ParentEventName = strings.TrimSpace(it.ParentEventName)
+		it = applyIntegerExpectAmount(it)
 		if idx, ok := seen[it.EventId]; ok {
 			cleaned[idx] = it
 			continue
@@ -232,7 +233,7 @@ func LoadPredictImminentPending(ctx context.Context, deviceNo string) ([]Predict
 	if list == nil {
 		return []PredictImminentPendingItem{}, nil
 	}
-	return list, nil
+	return applyIntegerExpectAmountList(list), nil
 }
 
 // loadPredictImminentPending 推送路径读取待办；语义同 LoadPredictImminentPending。
@@ -638,15 +639,49 @@ func formatExpectDurationCN(sec int64) string {
 	return fmt.Sprintf("%d小时%d分钟", h, m)
 }
 
-// formatExpectAmountNumber 用量数字展示：整数无小数，否则去无意义尾零。
+// roundExpectAmount 预估用量半档向上收成整数；非正则 0。
+func roundExpectAmount(amount float64) float64 {
+	if amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return 0
+	}
+	n := math.Round(amount)
+	if n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// applyIntegerExpectAmount 把用量格收成整数；收成后不再为正就剥掉用量格。
+func applyIntegerExpectAmount(it PredictImminentPendingItem) PredictImminentPendingItem {
+	kind := strings.TrimSpace(it.ExpectKind)
+	if it.ExpectAmount <= 0 && kind != "amount" {
+		return it
+	}
+	n := roundExpectAmount(it.ExpectAmount)
+	if n <= 0 {
+		if kind == "amount" {
+			it.ExpectKind = ""
+			it.ExpectUnit = ""
+		}
+		it.ExpectAmount = 0
+		return it
+	}
+	it.ExpectAmount = n
+	return it
+}
+
+func applyIntegerExpectAmountList(list []PredictImminentPendingItem) []PredictImminentPendingItem {
+	for i := range list {
+		list[i] = applyIntegerExpectAmount(list[i])
+	}
+	return list
+}
+
+// formatExpectAmountNumber 用量数字展示：只输出整数。
 func formatExpectAmountNumber(amount float64) string {
-	if amount <= 0 {
+	n := roundExpectAmount(amount)
+	if n <= 0 {
 		return ""
 	}
-	if amount == math.Trunc(amount) {
-		return strconv.FormatInt(int64(amount), 10)
-	}
-	s := strconv.FormatFloat(amount, 'f', 1, 64)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	return s
+	return strconv.FormatInt(int64(n), 10)
 }

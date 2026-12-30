@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strconv"
@@ -413,11 +414,12 @@ func applyPendingExpect(item map[string]interface{}, p laPendingItem) {
 		item["expectKind"] = "duration"
 		item["expectDurationSec"] = p.ExpectDurationSec
 	case "amount":
-		if p.ExpectAmount <= 0 {
+		amt := math.Round(p.ExpectAmount)
+		if amt <= 0 {
 			return
 		}
 		item["expectKind"] = "amount"
-		item["expectAmount"] = p.ExpectAmount
+		item["expectAmount"] = amt
 		if u := strings.TrimSpace(p.ExpectUnit); u != "" {
 			item["expectUnit"] = u
 		}

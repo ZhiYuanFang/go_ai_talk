@@ -7,7 +7,7 @@ import "github.com/gogf/gf/v2/frame/g"
 // parentEventName：可选根事件字典名，供 Python 意图反推；缺省兼容旧客户端。
 // expectLeafTitle：历史客户端可能仍传；本契约不绑定该字段（静默忽略，不落库/不进推送）。
 type PredictImminentPendingEventItem struct {
-	EventId           int64   `json:"eventId" v:"required|min:1" dc:"胜出叶子事件 ID；无子时为该根自身"`
+	EventId           int64   `json:"eventId" v:"required|min:1" dc:"叶子事件 ID；无子时为该根自身"`
 	NextAt            int64   `json:"nextAt" v:"required|min:1" dc:"下次发生 unix 秒"`
 	Title             string  `json:"title" dc:"展示名；空则服务端到点不发可见推送"`
 	ParentEventName   string  `json:"parentEventName,omitempty" dc:"根事件字典 name；空=无父；供意图反推"`
@@ -16,8 +16,8 @@ type PredictImminentPendingEventItem struct {
 	ExpectAmount      float64 `json:"expectAmount,omitempty" dc:"预计用量；kind=amount 且 >0 时有效"`
 	ExpectUnit        string  `json:"expectUnit,omitempty" dc:"用量单位，如毫升；可空"`
 	MissedTips        []int64 `json:"missedTips,omitempty" dc:"最近漏记猜点 unix 秒，最多 3 个"`
-	LeafEventId       int64   `json:"leafEventId,omitempty" dc:"胜出叶子 eventId，过渡期可与 eventId 相同"`
-	RootEventId       int64   `json:"rootEventId,omitempty" dc:"所属根事件 ID；分组、关推演与 1 小时裁定用"`
+	LeafEventId       int64   `json:"leafEventId,omitempty" dc:"叶子 eventId，过渡期可与 eventId 相同"`
+	RootEventId       int64   `json:"rootEventId,omitempty" dc:"所属根事件 ID；分组与关推演用"`
 	LastStart         int64   `json:"lastStart,omitempty" dc:"该叶子最近发生 unix 秒"`
 }
 

@@ -95,6 +95,7 @@ func normalizePredictProDisplay(d PredictProDisplay) PredictProDisplay {
 		d.DisplayFailMessage = ""
 		d.DisplayFailDetail = ""
 	}
+	d.Events = applyIntegerExpectAmountList(d.Events)
 	return d
 }
 

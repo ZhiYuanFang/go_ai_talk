@@ -43,7 +43,7 @@ func LoadPredictProImminentPending(ctx context.Context, deviceNo string) ([]Pred
 	if err != nil {
 		return nil, err
 	}
-	return loadJSONList[PredictImminentPendingItem](ctx, key), nil
+	return applyIntegerExpectAmountList(loadJSONList[PredictImminentPendingItem](ctx, key)), nil
 }
 
 // LoadPredictProActiveEta 读 Pro active-eta。
