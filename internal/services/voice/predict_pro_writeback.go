@@ -29,6 +29,14 @@ import (
 const predictProHoldSec int64 = 3600
 const predictProMissedTipsMax = 3
 
+// 与当前纪元 unix 秒同量级；16 位等非秒值不得进入写回。
+const predictUnixSecMin int64 = 1_000_000_000
+const predictUnixSecMax int64 = 1_000_000_000_000
+
+func isPredictUnixSecond(ts int64) bool {
+	return ts >= predictUnixSecMin && ts < predictUnixSecMax
+}
+
 // PredictProWriteReq 统一写回入参。
 type PredictProWriteReq struct {
 	DeviceNo              string
@@ -378,8 +386,16 @@ func newOccurrence(old, neu PredictImminentPendingItem, cud bool) bool {
 }
 
 func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool) (PredictImminentPendingItem, bool) {
+	// 非 unix 秒旧猜立即作废，不套 1 小时留旧，也不写入漏记点。
+	if hasOld && !isPredictUnixSecond(old.NextAt) {
+		hasOld = false
+		old = PredictImminentPendingItem{}
+	}
+	if neu != nil && !isPredictUnixSecond(neu.NextAt) {
+		neu = nil
+	}
 	if !hasOld {
-		if neu == nil || neu.NextAt <= 0 {
+		if neu == nil || !isPredictUnixSecond(neu.NextAt) {
 			return PredictImminentPendingItem{}, false
 		}
 		return *neu, true
@@ -393,7 +409,7 @@ func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *
 	if now-old.NextAt <= predictProHoldSec {
 		return old, true
 	}
-	if neu == nil || neu.NextAt <= 0 {
+	if neu == nil || !isPredictUnixSecond(neu.NextAt) {
 		return PredictImminentPendingItem{}, false
 	}
 	out := *neu
@@ -526,7 +542,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	}
 	pyByID := map[int64]PredictImminentPendingItem{}
 	for _, ev := range infer.Events {
-		if ev.EventId <= 0 || ev.NextAt <= 0 {
+		if ev.EventId <= 0 || !isPredictUnixSecond(ev.NextAt) {
 			continue
 		}
 		// 关闭根仍进入展示裁定，便于重新打开后立刻显示。
@@ -560,7 +576,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			}
 		}
 		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud)
-		if keep {
+		if keep && isPredictUnixSecond(item.NextAt) {
 			displayEvents = append(displayEvents, item)
 		}
 	}
@@ -572,12 +588,12 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	}
 	for _, eid := range cat.appointmentIDs() {
 		nextAt := fetchAppointmentNextAt(ctx, deviceNo, eid)
-		if nextAt <= 0 {
-			if old, ok := oldByID[eid]; ok && old.NextAt > 0 {
+		if !isPredictUnixSecond(nextAt) {
+			if old, ok := oldByID[eid]; ok && isPredictUnixSecond(old.NextAt) {
 				nextAt = old.NextAt
 			}
 		}
-		if nextAt <= 0 {
+		if !isPredictUnixSecond(nextAt) {
 			continue
 		}
 		row := PredictImminentPendingItem{EventId: eid, NextAt: nextAt, Title: cat.title(eid)}
@@ -587,12 +603,16 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 
 	etas := make([]PredictActiveEtaItem, 0, len(infer.ActiveEtas))
 	for _, eta := range infer.ActiveEtas {
-		if eta.LeafEventId <= 0 || eta.StartAt <= 0 {
+		if eta.LeafEventId <= 0 || !isPredictUnixSecond(eta.StartAt) {
 			continue
 		}
 		root := eta.RootEventId
 		if root <= 0 {
 			root = eta.LeafEventId
+		}
+		endAt := eta.ExpectEndAt
+		if endAt > 0 && !isPredictUnixSecond(endAt) {
+			endAt = 0
 		}
 		etas = append(etas, PredictActiveEtaItem{
 			RootEventId: root,
@@ -600,7 +620,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			HistoryId:   eta.HistoryId,
 			Title:       eta.Title,
 			StartAt:     eta.StartAt,
-			ExpectEndAt: eta.ExpectEndAt,
+			ExpectEndAt: endAt,
 		})
 	}
 	alerts := buildPredictProAlerts(displayEvents, now)

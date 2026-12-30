@@ -41,6 +41,8 @@ services:
       --bind 0.0.0.0
       --maxmemory 200mb
       --maxmemory-policy allkeys-lru
+      --cluster-announce-hostname redis-node-1
+      --cluster-preferred-endpoint-type hostname
     ports:
       - "7001:7001"
     volumes:
@@ -59,6 +61,8 @@ services:
       --bind 0.0.0.0
       --maxmemory 200mb
       --maxmemory-policy allkeys-lru
+      --cluster-announce-hostname redis-node-2
+      --cluster-preferred-endpoint-type hostname
     ports:
       - "7002:7002"
     volumes:
@@ -77,6 +81,8 @@ services:
       --bind 0.0.0.0
       --maxmemory 200mb
       --maxmemory-policy allkeys-lru
+      --cluster-announce-hostname redis-node-3
+      --cluster-preferred-endpoint-type hostname
     ports:
       - "7003:7003"
     volumes:

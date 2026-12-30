@@ -1678,6 +1678,23 @@ Go MUST 作为 Pro pending、alerts、activeEtas 与展示快照的唯一写者�
 - **THEN** 写回后的展示 `events` MUST 仍可含该桶正 `nextAt`
 - **AND** MUST NOT 仅因该根关闭而跳过该桶的 1 小时裁定
 
+### Requirement: 写回 SHALL 拒收并立即作废非 unix 秒 nextAt
+
+Go 写回 MUST 只把与当前时刻同一量级的 unix 秒 `nextAt` 写入 pending、展示或叫醒。Python 给出的非 unix 秒 `nextAt` MUST 视为该桶本次未给出。上一份展示里非 unix 秒旧猜 MUST 立即作废，MUST NOT 套 1 小时留旧，MUST NOT 写入漏记点。若 Python 给出 unix 秒量级的未来 `nextAt`，写回 MUST 改用该新值。
+
+#### Scenario: 非 unix 秒新值不得写回
+
+- **WHEN** Python 某桶返回的正 `nextAt` 不是与当前时刻同一量级的 unix 秒
+- **THEN** Go MUST 视为该桶本次未给出未来时刻
+- **AND** MUST NOT 把该值写入 pending、展示或叫醒
+
+#### Scenario: 非 unix 秒旧猜立即作废
+
+- **WHEN** 某桶上一份展示 `nextAt` 不是与当前时刻同一量级的 unix 秒，且该桶尚未记下新发生
+- **THEN** 写回 MUST NOT 因 1 小时宽限继续保留该旧 `nextAt`
+- **AND** 若 Python 给出 unix 秒量级的未来 `nextAt`，写回 MUST 改用该新值
+- **AND** 该非 unix 秒旧猜 MUST NOT 进入漏记点
+
 ### Requirement: 刷新 Pro 快照 SHALL 先回旧展示再异步写回
 
 `GET` Pro 快照时，Go MUST 先返回当前 Redis 展示。随后 MUST 异步向 Python 取当前预测，按 1 小时规则裁定并写回，再经 SSE 通知前端。没人打开 App 且无 CUD、关推演、ensure 或切轨时，系统 MUST NOT 仅因满 1 小时主动重算。
