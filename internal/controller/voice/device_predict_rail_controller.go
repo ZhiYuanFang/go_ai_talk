@@ -76,10 +76,10 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 	if err != nil {
 		return nil, err
 	}
-	// 先返回旧展示，再异步向 Python 取数并按 1 小时规则写回。
+	// 先返回旧展示，再异步要求 Python 近窗重训后写回；该次写回可突破 1 小时留旧。
 	voice.StartPredictProWriteback(voice.PredictProWriteReq{
 		DeviceNo: deviceNo,
-		Mutation: "none",
+		Mutation: "rebuild",
 	})
 	events := make([]v1.PredictImminentPendingEventItem, 0, len(disp.Events))
 	for _, it := range disp.Events {

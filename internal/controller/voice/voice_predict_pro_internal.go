@@ -45,10 +45,23 @@ func (c *VoicePredictProInternalCtrl) ExpiryRollback(ctx context.Context, req *v
 	return &v1.VoiceInternalPredictProExpiryRollbackRes{}, nil
 }
 
-// RetrainDone POST /voice/internal/api/predict/pro/retrain-done — 不再由 Go infer 回写。
+// RetrainDone POST /voice/internal/api/predict/pro/retrain-done — 异步重训成功后二次写回。
 func (c *VoicePredictProInternalCtrl) RetrainDone(ctx context.Context, req *v1.VoiceInternalPredictProRetrainDoneReq) (*v1.VoiceInternalPredictProRetrainDoneRes, error) {
 	_ = c
-	_ = req
+	deviceNo := strings.TrimSpace(req.DeviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	if !req.Ok {
+		return &v1.VoiceInternalPredictProRetrainDoneRes{}, nil
+	}
+	if !voice.DeviceHasActivePredictProBinding(ctx, deviceNo) {
+		return &v1.VoiceInternalPredictProRetrainDoneRes{}, nil
+	}
+	voice.StartPredictProWriteback(voice.PredictProWriteReq{
+		DeviceNo: deviceNo,
+		Mutation: "retrain",
+	})
 	return &v1.VoiceInternalPredictProRetrainDoneRes{}, nil
 }
 

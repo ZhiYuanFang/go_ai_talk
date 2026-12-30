@@ -64,9 +64,11 @@ var (
 
 func predictProMutationRank(mut string) int {
 	switch strings.ToLower(strings.TrimSpace(mut)) {
-	case "update", "delete", "rebuild":
-		return 3
+	case "update", "delete":
+		return 4
 	case "create":
+		return 3
+	case "rebuild", "retrain":
 		return 2
 	default:
 		return 1
@@ -138,7 +140,16 @@ func predictProWriteStillCurrent(deviceNo string, gen uint64) bool {
 
 func isPredictProCUD(mutation string) bool {
 	switch strings.ToLower(strings.TrimSpace(mutation)) {
-	case "create", "update", "delete", "rebuild":
+	case "create", "update", "delete":
+		return true
+	default:
+		return false
+	}
+}
+
+func isPredictProForceReplace(mutation string) bool {
+	switch strings.ToLower(strings.TrimSpace(mutation)) {
+	case "rebuild", "retrain":
 		return true
 	default:
 		return false
@@ -439,7 +450,7 @@ func newOccurrence(old, neu PredictImminentPendingItem, cud bool) bool {
 	return false
 }
 
-func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool) (PredictImminentPendingItem, bool) {
+func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool, forceReplace bool) (PredictImminentPendingItem, bool) {
 	// 非 unix 秒旧猜立即作废，不套 1 小时留旧，也不写入漏记点。
 	if hasOld && !isPredictUnixSecond(old.NextAt) {
 		hasOld = false
@@ -457,6 +468,19 @@ func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *
 	if neu != nil && newOccurrence(old, *neu, cud) {
 		out := *neu
 		out.MissedTips = nil
+		return out, true
+	}
+	// 刷新重训与重训完成二次写回强制换猜；未满 1 小时不清空已有漏记。
+	if forceReplace {
+		if neu == nil || !isPredictUnixSecond(neu.NextAt) {
+			return PredictImminentPendingItem{}, false
+		}
+		out := *neu
+		if now-old.NextAt > predictProHoldSec {
+			out.MissedTips = appendMissedTip(old.MissedTips, old.NextAt)
+		} else if len(old.MissedTips) > 0 {
+			out.MissedTips = append([]int64{}, old.MissedTips...)
+		}
 		return out, true
 	}
 	// 正好 3600 秒仍留旧；超过 1 小时才换猜或省略。
@@ -544,7 +568,11 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	}
 	status := PredictProDisplayTraining
 	if trained {
-		status = PredictProDisplayUpdating
+		if strings.EqualFold(strings.TrimSpace(req.Mutation), "rebuild") {
+			status = PredictProDisplayRetraining
+		} else {
+			status = PredictProDisplayUpdating
+		}
 	}
 	if predictProWriteStillCurrent(deviceNo, gen) {
 		markPredictProDisplay(ctx, deviceNo, status, "")
@@ -565,6 +593,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		return
 	}
 	cud := isPredictProCUD(req.Mutation)
+	forceReplace := isPredictProForceReplace(req.Mutation)
 	if err != nil || infer == nil {
 		glog.Warningf(ctx, "[predict-pro] deliver json failed deviceNoLen=%d err=%v", len(deviceNo), err)
 		failReason, failDetail := classifyPredictProDeliverFail(err)
@@ -633,7 +662,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		if ev, ok := cat.byID[cat.rootID(eventID)]; ok && ev.IsAppointment == 1 {
 			return
 		}
-		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud)
+		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud, forceReplace)
 		if keep && isPredictUnixSecond(item.NextAt) {
 			rootID := pendingItemRootID(item, cat)
 			displayEvents = append(displayEvents, applyIntegerExpectAmount(normalizePredictProLeafIdentity(item, rootID, cat)))
