@@ -59,19 +59,20 @@ func predictImminentPushDedupTTL() time.Duration {
 // PredictImminentPendingItem Redis / MQ 共用待办项（含可选 expect，对账仍仅 eventId+nextAt）。
 // ParentEventName 供 Python 意图按根名反推；不参与调度/去重。expectLeafTitle 已废弃不落库。
 type PredictImminentPendingItem struct {
-	EventId           int64   `json:"eventId"`
-	NextAt            int64   `json:"nextAt"`
-	Title             string  `json:"title,omitempty"`
-	ParentEventName   string  `json:"parentEventName,omitempty"`
-	ExpectKind        string  `json:"expectKind,omitempty"`
-	ExpectDurationSec int64   `json:"expectDurationSec,omitempty"`
-	ExpectAmount      float64 `json:"expectAmount,omitempty"`
-	ExpectUnit        string  `json:"expectUnit,omitempty"`
-	LastStart         int64   `json:"lastStart,omitempty"`
-	MedianSec         int64   `json:"medianSec,omitempty"`
-	MissedTips        []int64 `json:"missedTips,omitempty"`
-	LeafEventId       int64   `json:"leafEventId,omitempty"`
-	RootEventId       int64   `json:"rootEventId,omitempty"`
+	EventId           int64           `json:"eventId"`
+	NextAt            int64           `json:"nextAt"`
+	Title             string          `json:"title,omitempty"`
+	ParentEventName   string          `json:"parentEventName,omitempty"`
+	ExpectKind        string          `json:"expectKind,omitempty"`
+	ExpectDurationSec int64           `json:"expectDurationSec,omitempty"`
+	ExpectAmount      float64         `json:"expectAmount,omitempty"`
+	ExpectUnit        string          `json:"expectUnit,omitempty"`
+	LastStart         int64           `json:"lastStart,omitempty"`
+	MedianSec         int64           `json:"medianSec,omitempty"`
+	MissedTips        []int64         `json:"missedTips,omitempty"`
+	LeafEventId       int64           `json:"leafEventId,omitempty"`
+	RootEventId       int64           `json:"rootEventId,omitempty"`
+	Reason            json.RawMessage `json:"reason,omitempty"`
 }
 
 // predictImminentFirePayload 延时消息体；消费时须与 Redis 中 eventId+nextAt 一致；expect 透传供拼 alert。

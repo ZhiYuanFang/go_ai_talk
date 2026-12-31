@@ -1,16 +1,21 @@
 package v1
 
-import "github.com/gogf/gf/v2/frame/g"
+import (
+	"encoding/json"
+
+	"github.com/gogf/gf/v2/frame/g"
+)
 
 // PredictActiveEtaItem 客户端上报的单条进行中计时预计结束（与 Flutter / Python 字段对齐）。
 // 服务端清洗：须 rootEventId、leafEventId、startAt、expectEndAt 均 >0 且 expectEndAt>=startAt；title 可空；已过期仍保留。
 type PredictActiveEtaItem struct {
-	RootEventId int64  `json:"rootEventId" dc:"根事件 ID"`
-	LeafEventId int64  `json:"leafEventId" dc:"叶子事件 ID（同表去重键）"`
-	HistoryId   string `json:"historyId,omitempty" dc:"历史记录 ID；可选"`
-	Title       string `json:"title,omitempty" dc:"展示名；可空"`
-	StartAt     int64  `json:"startAt" dc:"开始 unix 秒"`
-	ExpectEndAt int64  `json:"expectEndAt" dc:"预计结束 unix 秒；省略/0=无预计结束"`
+	RootEventId int64           `json:"rootEventId" dc:"根事件 ID"`
+	LeafEventId int64           `json:"leafEventId" dc:"叶子事件 ID（同表去重键）"`
+	HistoryId   string          `json:"historyId,omitempty" dc:"历史记录 ID；可选"`
+	Title       string          `json:"title,omitempty" dc:"展示名；可空"`
+	StartAt     int64           `json:"startAt" dc:"开始 unix 秒"`
+	ExpectEndAt int64           `json:"expectEndAt" dc:"预计结束 unix 秒；省略/0=无预计结束"`
+	Reason      json.RawMessage `json:"reason,omitempty" dc:"Pro 进行中结束原因；基础轨可省略"`
 }
 
 // DevicePredictActiveEtaPendingPutReq 全量替换宝宝进行中 ETA 列表（最后写入赢；空 items 清空）。

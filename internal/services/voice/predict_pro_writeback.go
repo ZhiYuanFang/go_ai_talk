@@ -321,6 +321,7 @@ func pendingFromDisplay(items []PredictImminentPendingItem) []PredictImminentPen
 		it.MissedTips = nil
 		it.LastStart = 0
 		it.MedianSec = 0
+		it.Reason = nil
 		out = append(out, it)
 	}
 	return out
@@ -407,6 +408,7 @@ func fromPythonEvent(ev predictionclient.EventPredict, cat predictProCatalog) Pr
 		LastStart:         ev.LastStart,
 		MedianSec:         ev.MedianSec,
 		RootEventId:       ev.RootEventId,
+		Reason:            ev.Reason,
 	}
 	if item.Title == "" {
 		item.Title = cat.title(item.EventId)
@@ -649,6 +651,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			Title:       eta.Title,
 			StartAt:     eta.StartAt,
 			ExpectEndAt: endAt,
+			Reason:      eta.Reason,
 		})
 	}
 	alerts := buildPredictProAlerts(displayEvents, now)

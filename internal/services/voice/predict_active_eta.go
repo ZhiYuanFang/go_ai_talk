@@ -29,12 +29,13 @@ var predictActiveEtaCache = cachekit.Default()
 
 // PredictActiveEtaItem Redis / App / internal GET 共用条目（字段名与 Flutter 对齐）。
 type PredictActiveEtaItem struct {
-	RootEventId int64  `json:"rootEventId"`
-	LeafEventId int64  `json:"leafEventId"`
-	HistoryId   string `json:"historyId,omitempty"`
-	Title       string `json:"title,omitempty"`
-	StartAt     int64  `json:"startAt"`
-	ExpectEndAt int64  `json:"expectEndAt"`
+	RootEventId int64           `json:"rootEventId"`
+	LeafEventId int64           `json:"leafEventId"`
+	HistoryId   string          `json:"historyId,omitempty"`
+	Title       string          `json:"title,omitempty"`
+	StartAt     int64           `json:"startAt"`
+	ExpectEndAt int64           `json:"expectEndAt"`
+	Reason      json.RawMessage `json:"reason,omitempty"`
 }
 
 // SyncPredictActiveEta 全量替换宝宝进行中 ETA 列表。

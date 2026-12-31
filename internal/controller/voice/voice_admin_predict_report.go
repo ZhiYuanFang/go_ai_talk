@@ -95,6 +95,7 @@ func (c *VoiceAdminPredictReportCtrl) ActiveEtaGet(ctx context.Context, req *v1.
 			Title:       it.Title,
 			StartAt:     it.StartAt,
 			ExpectEndAt: it.ExpectEndAt,
+			Reason:      it.Reason,
 		})
 	}
 	return &v1.VoiceAdminPredictActiveEtaGetRes{Items: out}, nil
@@ -114,6 +115,7 @@ func mapAdminPredictEvents(list []voice.PredictImminentPendingItem) []v1.Predict
 			ExpectUnit:        it.ExpectUnit,
 			LeafEventId:       it.LeafEventId,
 			RootEventId:       it.RootEventId,
+			Reason:            it.Reason,
 		})
 	}
 	return out
@@ -160,6 +162,7 @@ func (c *VoiceAdminPredictReportCtrl) DeviceOverviewGet(ctx context.Context, req
 			Title:       it.Title,
 			StartAt:     it.StartAt,
 			ExpectEndAt: it.ExpectEndAt,
+			Reason:      it.Reason,
 		})
 	}
 	return &v1.VoiceAdminPredictDeviceOverviewGetRes{

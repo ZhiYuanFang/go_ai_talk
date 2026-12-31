@@ -141,6 +141,7 @@
                 <div id="predictOverviewDisplayFail" class="muted" style="display:none;margin:0 0 8px;line-height:1.6;"></div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
+                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开往常规律、最多 3 条影响事件与本次结论。</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
                     <table>
                         <thead>
@@ -831,6 +832,80 @@
             return '<td title="unix=' + escapeHtml(f.title) + '">' + escapeHtml(f.text) + '</td>';
         }
 
+        function formatReasonDuration(sec){
+            const n = Math.abs(Number(sec) || 0);
+            if(n <= 0) return '0 分钟';
+            const hours = Math.floor(n / 3600);
+            const minutes = Math.floor((n % 3600) / 60);
+            if(hours > 0 && minutes > 0) return hours + ' 小时 ' + minutes + ' 分钟';
+            if(hours > 0) return hours + ' 小时';
+            if(minutes > 0) return minutes + ' 分钟';
+            return n + ' 秒';
+        }
+
+        function overviewReasonHtml(reason){
+            if(!reason || typeof reason !== 'object'){
+                return '<div class="muted">暂无预测原因</div>';
+            }
+            const usual = reason.usual || {};
+            const conclusion = reason.conclusion || {};
+            const influences = Array.isArray(reason.influences) ? reason.influences.slice(0, 3) : [];
+            const usualBits = [];
+            if(Number(usual.gapSec) > 0) usualBits.push('往常间隔约 ' + formatReasonDuration(usual.gapSec));
+            if(Number(usual.durationSec) > 0) usualBits.push('已观察用时约 ' + formatReasonDuration(usual.durationSec));
+            if(Number(usual.amount) > 0) usualBits.push('已观察用量约 ' + usual.amount + (usual.unit || ''));
+            const usualText = usualBits.length ? usualBits.join('，') : '往常规律样本不足';
+            const infBits = influences.map(function(inf){
+                const title = inf.title || inf.eventId || '记录';
+                const clock = formatPredictUnix(inf.startAt).text || '';
+                if(inf.droppedPoint){
+                    return '抽掉 ' + title + ' ' + clock + ' 后本次点消失';
+                }
+                if(inf.expectEndAtDeltaSec != null && Number(conclusion.expectEndAt) > 0 && inf.nextAtDeltaSec == null){
+                    const d = Number(inf.expectEndAtDeltaSec) || 0;
+                    return '抽掉 ' + title + ' ' + clock + ' 后结束时刻变化 ' + (d > 0 ? '+' : '') + d + ' 秒';
+                }
+                const d = Number(inf.nextAtDeltaSec) || 0;
+                let line = '抽掉 ' + title + ' ' + clock + ' 后时刻变化 ' + (d > 0 ? '+' : '') + d + ' 秒';
+                if(Number(inf.expectDurationDeltaSec)){
+                    line += '，用时变化 ' + inf.expectDurationDeltaSec + ' 秒';
+                }
+                if(Number(inf.expectAmountDelta)){
+                    line += '，用量变化 ' + inf.expectAmountDelta;
+                }
+                return line;
+            });
+            const conclBits = [];
+            if(Number(conclusion.nextAt) > 0){
+                conclBits.push('本次预测 ' + (formatPredictUnix(conclusion.nextAt).text || conclusion.nextAt));
+            }
+            if(Number(conclusion.gapSec) > 0) conclBits.push('间隔 ' + formatReasonDuration(conclusion.gapSec));
+            if(conclusion.expectKind === 'duration' && Number(conclusion.expectDurationSec) > 0){
+                conclBits.push('用时约 ' + formatReasonDuration(conclusion.expectDurationSec));
+            }
+            if(conclusion.expectKind === 'amount' && Number(conclusion.expectAmount) > 0){
+                conclBits.push('用量约 ' + conclusion.expectAmount + (conclusion.expectUnit || ''));
+            }
+            if(Number(conclusion.expectEndAt) > 0){
+                conclBits.push('预计结束 ' + (formatPredictUnix(conclusion.expectEndAt).text || conclusion.expectEndAt));
+            }
+            const summary = String(reason.summary || '').trim();
+            return '<div style="line-height:1.6;">' +
+                '<div><strong>往常规律</strong>：' + escapeHtml(usualText) + '</div>' +
+                '<div><strong>影响事件</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '近窗抽掉后变化不明显') + '</div>' +
+                '<div><strong>本次结论</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
+                (summary ? '<div class="muted">' + escapeHtml(summary) + '</div>' : '') +
+                '</div>';
+        }
+
+        function bindOverviewReasonToggle(tr, detailTr){
+            tr.style.cursor = 'pointer';
+            tr.title = '点击展开预测原因';
+            tr.addEventListener('click', function(){
+                detailTr.style.display = detailTr.style.display === 'none' ? '' : 'none';
+            });
+        }
+
         function renderPredictImminent(events){
             const body = document.getElementById('predictImminentBody');
             const empty = document.getElementById('predictImminentEmpty');
@@ -974,6 +1049,13 @@
                     '<td>' + escapeHtml(amount) + '</td>' +
                     '<td>' + escapeHtml(it.expectUnit) + '</td>';
                 body.appendChild(tr);
+                if(bodyId === 'predictOverviewProBody'){
+                    const detailTr = document.createElement('tr');
+                    detailTr.style.display = 'none';
+                    detailTr.innerHTML = '<td colspan="7">' + overviewReasonHtml(it.reason) + '</td>';
+                    body.appendChild(detailTr);
+                    bindOverviewReasonToggle(tr, detailTr);
+                }
             });
         }
 
@@ -1089,6 +1171,11 @@
                             '<td>' + escapeHtml(it.title) + '</td>' +
                             cellWithUnix(it.expectEndAt);
                         etaBody.appendChild(tr);
+                        const detailTr = document.createElement('tr');
+                        detailTr.style.display = 'none';
+                        detailTr.innerHTML = '<td colspan="5">' + overviewReasonHtml(it.reason) + '</td>';
+                        etaBody.appendChild(detailTr);
+                        bindOverviewReasonToggle(tr, detailTr);
                     });
                 }
             }
