@@ -87,6 +87,9 @@ func (c *HistoryAdminCtrl) List(ctx context.Context, req *v1.DeviceAdminHistoryL
 	if err != nil {
 		return nil, err
 	}
+	if rebuild {
+		histsvc.ScheduleHubHistoryRefreshRetrain(deviceNo)
+	}
 	return &v1.DeviceAdminHistoryListRes{
 		List:     out.List,
 		Total:    out.Total,
