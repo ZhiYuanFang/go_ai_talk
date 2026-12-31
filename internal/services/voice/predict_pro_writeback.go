@@ -450,7 +450,59 @@ func newOccurrence(old, neu PredictImminentPendingItem, cud bool) bool {
 	return false
 }
 
-func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool, forceReplace bool) (PredictImminentPendingItem, bool) {
+// lastStartRolledBack 用本次 lastStart 变小识别历史回退；旧展示缺字段时不走这条。
+func lastStartRolledBack(old PredictImminentPendingItem, thisLastStart int64) bool {
+	if old.LastStart <= 0 || thisLastStart <= 0 {
+		return false
+	}
+	return thisLastStart < old.LastStart
+}
+
+// thisWriteLastStart 优先用本次 Python 的 lastStart；该叶被省略时改看 ML 窗。
+func thisWriteLastStart(neu *PredictImminentPendingItem, windowLastStart int64) int64 {
+	if neu != nil && neu.LastStart > 0 {
+		return neu.LastStart
+	}
+	if windowLastStart > 0 {
+		return windowLastStart
+	}
+	return 0
+}
+
+// loadPredictProWindowLastStarts 读 ML 窗每叶最近一次开始时刻，供 Python 省略该叶时识别回退。
+func loadPredictProWindowLastStarts(ctx context.Context, deviceNo string) map[int64]int64 {
+	out := map[int64]int64{}
+	key, err := cachekit.PredictMlHistoryKey(deviceNo)
+	if err != nil || key == "" {
+		return out
+	}
+	raw, ok, getErr := predictImminentCache.Get(ctx, key)
+	if getErr != nil {
+		glog.Warningf(ctx, "[predict-pro] ml window lastStart load failed deviceNoLen=%d err=%v", len(deviceNo), getErr)
+		return out
+	}
+	if !ok || strings.TrimSpace(raw) == "" {
+		return out
+	}
+	var rows []entity.History
+	if json.Unmarshal([]byte(raw), &rows) != nil {
+		glog.Warningf(ctx, "[predict-pro] ml window lastStart parse failed deviceNoLen=%d", len(deviceNo))
+		return out
+	}
+	// 窗按 startTime 新到旧；每叶第一次出现就是该叶最近一次开始。
+	for _, row := range rows {
+		if row.EventId <= 0 || row.StartTime <= 0 {
+			continue
+		}
+		if _, seen := out[row.EventId]; seen {
+			continue
+		}
+		out[row.EventId] = row.StartTime
+	}
+	return out
+}
+
+func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *PredictImminentPendingItem, now int64, cud bool, forceReplace bool, windowLastStart int64) (PredictImminentPendingItem, bool) {
 	// 非 unix 秒旧猜立即作废，不套 1 小时留旧，也不写入漏记点。
 	if hasOld && !isPredictUnixSecond(old.NextAt) {
 		hasOld = false
@@ -466,6 +518,15 @@ func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *
 		return *neu, true
 	}
 	if neu != nil && newOccurrence(old, *neu, cud) {
+		out := *neu
+		out.MissedTips = nil
+		return out, true
+	}
+	// lastStart 回退：删除或改早最近一次后立刻换猜；Python 省略该叶则丢掉旧展示。
+	if lastStartRolledBack(old, thisWriteLastStart(neu, windowLastStart)) {
+		if neu == nil || !isPredictUnixSecond(neu.NextAt) {
+			return PredictImminentPendingItem{}, false
+		}
 		out := *neu
 		out.MissedTips = nil
 		return out, true
@@ -639,6 +700,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	}
 
 	now := time.Now().Unix()
+	windowLastStarts := loadPredictProWindowLastStarts(ctx, deviceNo)
 	seen := map[int64]struct{}{}
 	displayEvents := make([]PredictImminentPendingItem, 0)
 	consider := func(eventID int64) {
@@ -662,7 +724,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		if ev, ok := cat.byID[cat.rootID(eventID)]; ok && ev.IsAppointment == 1 {
 			return
 		}
-		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud, forceReplace)
+		item, keep := adjudicatePredictProItem(old, hasOld, neu, now, cud, forceReplace, windowLastStarts[eventID])
 		if keep && isPredictUnixSecond(item.NextAt) {
 			rootID := pendingItemRootID(item, cat)
 			displayEvents = append(displayEvents, applyIntegerExpectAmount(normalizePredictProLeafIdentity(item, rootID, cat)))
