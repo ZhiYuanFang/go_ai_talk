@@ -141,7 +141,7 @@
                 <div id="predictOverviewDisplayFail" class="muted" style="display:none;margin:0 0 8px;line-height:1.6;"></div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
-                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开本来预计、最多 3 条其它事件与调整后钟点。</div>
+                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开本来预计、最多 3 条综合因素与当前钟点。</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
                     <table>
                         <thead>
@@ -1008,8 +1008,8 @@
             const summary = translateReasonSummary(reason);
             return '<div style="line-height:1.6;">' +
                 '<div><strong>本来预计</strong>：' + escapeHtml(baseBits.length ? baseBits.join('，') : '暂无') + '</div>' +
-                '<div><strong>其它事件</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '上次开始后没有其它记录') + '</div>' +
-                '<div><strong>调整后</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
+                '<div><strong>综合因素</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '没有综合其它事件') + '</div>' +
+                '<div><strong>当前预计</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
                 (summary ? '<div class="muted">' + escapeHtml(summary) + '</div>' : '') +
                 '</div>';
         }
