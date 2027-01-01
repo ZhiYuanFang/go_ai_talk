@@ -229,7 +229,10 @@
 			<div style="margin-top:12px;">
 				<div style="font-size:13px;color:#444;margin-bottom:6px;">影响本事件的事件</div>
 				<p style="font-size:12px;color:#666;margin:0 0 8px;">勾选会影响当前事件预测的其它事件。不选表示不受其它事件影响。</p>
-				<div id="eventFormInfluenceList" class="event-influence-list"></div>
+				<div class="event-influence-summary">
+					<div id="eventFormInfluenceSelected" class="event-influence-selected"></div>
+					<button type="button" id="eventFormInfluencePickBtn">选择</button>
+				</div>
 			</div>
 			<div id="eventFormParentWrap" class="hidden" style="margin-top:10px;">
 				<label style="font-size:13px;color:#444;display:block;margin-bottom:6px;">父事件
@@ -268,6 +271,14 @@
 				<button id="eventFormCancelBtn" style="background:#6b7280;">取消</button>
 			</div>
 			<div id="eventFormMsg" class="msg"></div>
+		</div>
+	</div>
+
+	<div id="eventInfluencePopover" class="event-influence-popover" aria-hidden="true">
+		<div class="event-influence-popover-title">选择影响本事件的事件</div>
+		<div id="eventInfluencePopoverGrid" class="event-influence-grid"></div>
+		<div class="event-influence-popover-actions">
+			<button type="button" id="eventInfluencePopoverDoneBtn">完成</button>
 		</div>
 	</div>
 
@@ -316,7 +327,11 @@ const eventFormUnit = document.getElementById('eventFormUnit');
 const eventFormIsAppointment = document.getElementById('eventFormIsAppointment');
 const eventFormMergePredict = document.getElementById('eventFormMergePredict');
 const eventFormMergePredictHint = document.getElementById('eventFormMergePredictHint');
-const eventFormInfluenceList = document.getElementById('eventFormInfluenceList');
+const eventFormInfluenceSelected = document.getElementById('eventFormInfluenceSelected');
+const eventFormInfluencePickBtn = document.getElementById('eventFormInfluencePickBtn');
+const eventInfluencePopover = document.getElementById('eventInfluencePopover');
+const eventInfluencePopoverGrid = document.getElementById('eventInfluencePopoverGrid');
+const eventInfluencePopoverDoneBtn = document.getElementById('eventInfluencePopoverDoneBtn');
 const eventFormColor = document.getElementById('eventFormColor');
 const eventFormLogo = document.getElementById('eventFormLogo');
 const eventFormLogoPreview = document.getElementById('eventFormLogoPreview');
@@ -716,46 +731,147 @@ function influencePickerCandidates(selfId){
 	});
 }
 
-function renderEventFormInfluencePicker(selectedIds, selfId){
-	if(!eventFormInfluenceList) return;
-	const selected = new Set((selectedIds || []).map(n => Number(n||0)).filter(n => n > 0));
-	const rows = influencePickerCandidates(selfId);
-	eventFormInfluenceList.innerHTML = '';
-	if(!rows.length){
-		eventFormInfluenceList.textContent = '暂无可选事件';
+let eventFormInfluenceSelectedIds = [];
+let eventFormInfluenceSelfId = 0;
+
+function normalizeInfluenceSelectedIds(selectedIds){
+	const seen = new Set();
+	const out = [];
+	(selectedIds || []).forEach(n => {
+		const id = Number(n||0);
+		if(id <= 0 || seen.has(id)) return;
+		seen.add(id);
+		out.push(id);
+	});
+	return out;
+}
+
+function eventInfluenceRowById(eventId){
+	const id = Number(eventId||0);
+	return (eventListCache || []).map(buildEventRowData).find(row => row.id === id) || null;
+}
+
+function appendInfluenceLogo(parent, row){
+	const src = eventLogoUrl(row && row.logo);
+	if(src){
+		const img = document.createElement('img');
+		img.className = 'event-influence-logo';
+		img.src = src;
+		img.alt = '';
+		parent.appendChild(img);
 		return;
 	}
-	rows.forEach(row => {
-		const label = document.createElement('label');
-		label.className = 'event-influence-item';
-		const cb = document.createElement('input');
-		cb.type = 'checkbox';
-		cb.value = String(row.id);
-		cb.checked = selected.has(row.id);
-		label.appendChild(cb);
-		if(row.logo){
-			const img = document.createElement('img');
-			img.src = row.logo;
-			img.alt = '';
-			label.appendChild(img);
-		}else{
-			const ph = document.createElement('span');
-			ph.className = 'event-influence-logo-ph';
-			ph.textContent = '无图';
-			label.appendChild(ph);
-		}
+	const ph = document.createElement('span');
+	ph.className = 'event-influence-logo-ph';
+	ph.textContent = '无图';
+	parent.appendChild(ph);
+}
+
+function renderEventFormInfluenceSelected(){
+	if(!eventFormInfluenceSelected) return;
+	eventFormInfluenceSelected.innerHTML = '';
+	if(!eventFormInfluenceSelectedIds.length){
+		const empty = document.createElement('span');
+		empty.className = 'event-influence-empty';
+		empty.textContent = '未选择';
+		eventFormInfluenceSelected.appendChild(empty);
+		return;
+	}
+	eventFormInfluenceSelectedIds.forEach(id => {
+		const row = eventInfluenceRowById(id) || { id: id, name: '#' + id, logo: '' };
+		const chip = document.createElement('span');
+		chip.className = 'event-influence-chip';
+		chip.dataset.eventId = String(id);
+		appendInfluenceLogo(chip, row);
 		const name = document.createElement('span');
-		name.textContent = row.name || ('#' + row.id);
-		label.appendChild(name);
-		eventFormInfluenceList.appendChild(label);
+		name.textContent = row.name || ('#' + id);
+		chip.appendChild(name);
+		eventFormInfluenceSelected.appendChild(chip);
 	});
 }
 
+function renderEventFormInfluencePicker(selectedIds, selfId){
+	eventFormInfluenceSelfId = Number(selfId||0);
+	eventFormInfluenceSelectedIds = normalizeInfluenceSelectedIds(selectedIds);
+	closeEventInfluencePopover();
+	renderEventFormInfluenceSelected();
+}
+
 function collectEventFormInfluenceIds(){
-	if(!eventFormInfluenceList) return [];
-	return Array.from(eventFormInfluenceList.querySelectorAll('input[type=checkbox]:checked'))
-		.map(el => Number(el.value||0))
-		.filter(n => n > 0);
+	return eventFormInfluenceSelectedIds.slice();
+}
+
+function closeEventInfluencePopover(){
+	if(!eventInfluencePopover) return;
+	eventInfluencePopover.classList.remove('show');
+	eventInfluencePopover.setAttribute('aria-hidden', 'true');
+	if(eventInfluencePopoverGrid) eventInfluencePopoverGrid.innerHTML = '';
+}
+
+function positionEventInfluencePopover(){
+	if(!eventInfluencePopover || !eventFormInfluencePickBtn) return;
+	const rect = eventFormInfluencePickBtn.getBoundingClientRect();
+	const pop = eventInfluencePopover;
+	const margin = 8;
+	const popW = pop.offsetWidth || 560;
+	const popH = pop.offsetHeight || 280;
+	let top = rect.bottom + margin;
+	let left = rect.left;
+	if(left + popW > window.innerWidth - margin){
+		left = Math.max(margin, window.innerWidth - popW - margin);
+	}
+	if(top + popH > window.innerHeight - margin){
+		top = Math.max(margin, rect.top - popH - margin);
+	}
+	pop.style.top = top + 'px';
+	pop.style.left = left + 'px';
+}
+
+function renderEventInfluencePopoverGrid(){
+	if(!eventInfluencePopoverGrid) return;
+	const selected = new Set(eventFormInfluenceSelectedIds);
+	const rows = influencePickerCandidates(eventFormInfluenceSelfId);
+	eventInfluencePopoverGrid.innerHTML = '';
+	if(!rows.length){
+		eventInfluencePopoverGrid.textContent = '暂无可选事件';
+		return;
+	}
+	rows.forEach(row => {
+		const tile = document.createElement('button');
+		tile.type = 'button';
+		tile.className = 'secondary event-influence-tile' + (selected.has(row.id) ? ' selected' : '');
+		tile.dataset.eventId = String(row.id);
+		appendInfluenceLogo(tile, row);
+		const name = document.createElement('span');
+		name.className = 'event-influence-tile-name';
+		name.textContent = row.name || ('#' + row.id);
+		tile.appendChild(name);
+		tile.addEventListener('click', (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			toggleEventFormInfluenceId(row.id);
+		});
+		eventInfluencePopoverGrid.appendChild(tile);
+	});
+}
+
+function toggleEventFormInfluenceId(eventId){
+	const id = Number(eventId||0);
+	if(id <= 0) return;
+	const idx = eventFormInfluenceSelectedIds.indexOf(id);
+	if(idx >= 0) eventFormInfluenceSelectedIds.splice(idx, 1);
+	else eventFormInfluenceSelectedIds.push(id);
+	renderEventFormInfluenceSelected();
+	renderEventInfluencePopoverGrid();
+}
+
+function openEventInfluencePopover(){
+	if(!eventInfluencePopover) return;
+	closeEventColorPopover();
+	renderEventInfluencePopoverGrid();
+	eventInfluencePopover.classList.add('show');
+	eventInfluencePopover.setAttribute('aria-hidden', 'false');
+	positionEventInfluencePopover();
 }
 
 /** 是否存在 parentId === eventId 的直接子（用于合并预测勾选条件）。 */
@@ -996,7 +1112,10 @@ function appendEventTableRow(tbody, row, depth){
 		try {
 			await api('/device/admin/api/event/delete', { method: 'POST', body: JSON.stringify({ id: row.id }) });
 			setMsg(eventMsg, '已删除', true);
-			if (editingEventId === row.id) eventModal.classList.remove('show');
+			if (editingEventId === row.id) {
+				closeEventInfluencePopover();
+				eventModal.classList.remove('show');
+			}
 			await loadEventList();
 		} catch (e) {
 			setMsg(eventMsg, e.message || '删除失败');
@@ -1308,6 +1427,7 @@ document.getElementById('addEventBtn').addEventListener('click', async () => {
 eventFormCancelBtn.addEventListener('click', () => {
 	revokeEventFormLogoObjectUrl();
 	eventFormParentId = 0;
+	closeEventInfluencePopover();
 	eventModal.classList.remove('show');
 });
 
@@ -1350,6 +1470,7 @@ eventFormSubmitBtn.addEventListener('click', async () => {
 		}
 		revokeEventFormLogoObjectUrl();
 		eventFormParentId = 0;
+		closeEventInfluencePopover();
 		eventModal.classList.remove('show');
 		await loadEventList();
 	} catch (e) {
@@ -1364,8 +1485,38 @@ eventFormSubmitBtn.addEventListener('click', async () => {
 eventModal.addEventListener('click', (e) => {
 	if(e.target === eventModal){
 		revokeEventFormLogoObjectUrl();
+		closeEventInfluencePopover();
 		eventModal.classList.remove('show');
 	}
+});
+
+if(eventFormInfluencePickBtn){
+	eventFormInfluencePickBtn.addEventListener('click', (e) => {
+		e.preventDefault();
+		e.stopPropagation();
+		if(eventInfluencePopover && eventInfluencePopover.classList.contains('show')){
+			closeEventInfluencePopover();
+			return;
+		}
+		openEventInfluencePopover();
+	});
+}
+if(eventInfluencePopoverDoneBtn){
+	eventInfluencePopoverDoneBtn.addEventListener('click', (e) => {
+		e.preventDefault();
+		e.stopPropagation();
+		closeEventInfluencePopover();
+	});
+}
+document.addEventListener('click', (e) => {
+	if(!eventInfluencePopover || !eventInfluencePopover.classList.contains('show')) return;
+	if(eventInfluencePopover.contains(e.target)) return;
+	if(eventFormInfluencePickBtn && eventFormInfluencePickBtn.contains(e.target)) return;
+	closeEventInfluencePopover();
+});
+window.addEventListener('resize', () => {
+	if(!eventInfluencePopover || !eventInfluencePopover.classList.contains('show')) return;
+	positionEventInfluencePopover();
 });
 
 actionFormCancelBtn.addEventListener('click', () => {
