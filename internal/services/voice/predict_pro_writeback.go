@@ -211,29 +211,6 @@ func (c predictProCatalog) parentEventName(eventID int64) string {
 	return c.title(c.rootID(eventID))
 }
 
-func forecastClosed(eventID int64, closed map[int64]struct{}, cat predictProCatalog) bool {
-	if eventID <= 0 || len(closed) == 0 {
-		return false
-	}
-	if _, ok := closed[eventID]; ok {
-		return true
-	}
-	root := cat.rootID(eventID)
-	_, ok := closed[root]
-	return ok
-}
-
-func forecastClosedItem(it PredictImminentPendingItem, closed map[int64]struct{}, cat predictProCatalog) bool {
-	root := pendingItemRootID(it, cat)
-	if root <= 0 {
-		return forecastClosed(it.EventId, closed, cat)
-	}
-	if _, ok := closed[root]; ok {
-		return true
-	}
-	return forecastClosed(it.EventId, closed, cat)
-}
-
 func fetchAppointmentNextAt(ctx context.Context, deviceNo string, eventID int64) int64 {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("DEVICE_SERVICE_URL")), "/")
 	secret := strings.TrimSpace(os.Getenv("DEVICE_GATEWAY_INTERNAL_SECRET"))
@@ -322,21 +299,6 @@ func pendingFromDisplay(items []PredictImminentPendingItem) []PredictImminentPen
 		it.LastStart = 0
 		it.MedianSec = 0
 		it.Reason = nil
-		out = append(out, it)
-	}
-	return out
-}
-
-// filterClosedForecastPending 推送待办去掉关闭根及其子桶；展示结果不过滤。
-func filterClosedForecastPending(items []PredictImminentPendingItem, closed map[int64]struct{}, cat predictProCatalog) []PredictImminentPendingItem {
-	if len(closed) == 0 {
-		return items
-	}
-	out := make([]PredictImminentPendingItem, 0, len(items))
-	for _, it := range items {
-		if forecastClosedItem(it, closed, cat) {
-			continue
-		}
 		out = append(out, it)
 	}
 	return out
@@ -539,16 +501,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		return
 	}
 
-	closedIDs, ferr := LoadPredictForecastOffIDs(ctx, deviceNo)
-	if ferr != nil {
-		// 仅 deviceNo 非法等参数错误会走到这里；按全开继续，不卡写回。
-		glog.Warningf(ctx, "[predict-pro] forecast-off load failed, treat as all-on deviceNoLen=%d err=%v", len(deviceNo), ferr)
-		closedIDs = nil
-	}
-	closed := map[int64]struct{}{}
-	for _, id := range closedIDs {
-		closed[id] = struct{}{}
-	}
+	// 关推演只影响本机展示；写回不再读取关闭集合，pending 跟本次叶子结果。
 	cat := loadPredictProCatalog(ctx)
 	oldDisp, _ := LoadPredictProDisplay(ctx, deviceNo)
 	oldByID := map[int64]PredictImminentPendingItem{}
@@ -568,7 +521,6 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		if item.EventId <= 0 {
 			continue
 		}
-		// 关闭根仍进入展示裁定，便于重新打开后立刻显示。
 		pyByID[item.EventId] = item
 	}
 
@@ -645,7 +597,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			Reason:      eta.Reason,
 		})
 	}
-	// 非预约 CUD 才采用本次 Python 进度告警；刷新、关推演、ensure、切轨保留上一份。
+	// 非预约 CUD 才采用本次 Python 进度告警；刷新、ensure、切轨保留上一份。
 	alerts := oldDisp.Alerts
 	if isPredictProCUD(req.Mutation) {
 		alerts = alertsFromPython(infer.Alerts)
@@ -653,7 +605,7 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 	if alerts == nil {
 		alerts = []PredictProAlert{}
 	}
-	pending := filterClosedForecastPending(pendingFromDisplay(displayEvents), closed, cat)
+	pending := pendingFromDisplay(displayEvents)
 
 	if pendingKey, kerr := cachekit.PredictProImminentPendingKey(deviceNo); kerr == nil {
 		if len(pending) == 0 {

@@ -14,18 +14,6 @@ type DevicePredictRailPutRes struct {
 	Rail string `json:"rail" dc:"已持久化的选用"`
 }
 
-// DevicePredictForecastOffPutReq 已登录全量上报关闭推演根集合。
-type DevicePredictForecastOffPutReq struct {
-	g.Meta   `path:"/device/api/predict/forecast-off" method:"put" tags:"device" summary:"上报关闭推演根集合"`
-	DeviceNo string  `json:"deviceNo" v:"required" dc:"宝宝设备号"`
-	EventIds []int64 `json:"eventIds" dc:"当前关闭推演的根 eventId；空列表表示全部开启"`
-}
-
-// DevicePredictForecastOffPutRes 覆盖写入后的关闭根集合。
-type DevicePredictForecastOffPutRes struct {
-	EventIds []int64 `json:"eventIds" dc:"已持久化的关闭根 eventId"`
-}
-
 // DevicePredictProSnapshotGetReq 已登录读取 Pro 快照。
 type DevicePredictProSnapshotGetReq struct {
 	g.Meta   `path:"/device/api/predict/pro/snapshot" method:"get" tags:"device" summary:"读取 Pro 预测快照与告警"`
