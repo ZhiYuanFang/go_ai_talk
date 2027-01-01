@@ -439,29 +439,20 @@ func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *
 	return out, true
 }
 
-func buildPredictProAlerts(items []PredictImminentPendingItem, now int64) []PredictProAlert {
-	out := make([]PredictProAlert, 0)
+func alertsFromPython(items []predictionclient.Alert) []PredictProAlert {
+	out := make([]PredictProAlert, 0, len(items))
 	for _, it := range items {
-		if it.EventId <= 0 || it.NextAt <= 0 || it.LastStart <= 0 || it.MedianSec <= 0 {
+		code := strings.TrimSpace(it.Code)
+		if code == "long_gap" || code == "short_gap" || code == "overdue" {
 			continue
 		}
-		title := strings.TrimSpace(it.Title)
-		if title == "" {
-			title = "该事件"
-		}
-		elapsed := now - it.LastStart
-		if elapsed > it.MedianSec*3/2 && now <= it.NextAt {
-			out = append(out, PredictProAlert{Level: 2, EventId: it.EventId, Code: "long_gap", Message: title + "间隔明显长于近期节律"})
-		} else if elapsed > 0 && elapsed < it.MedianSec*2/5 {
-			out = append(out, PredictProAlert{Level: 1, EventId: it.EventId, Code: "short_gap", Message: title + "间隔明显短于近期节律"})
-		}
+		out = append(out, PredictProAlert{
+			Level:   it.Level,
+			EventId: it.EventId,
+			Code:    code,
+			Message: strings.TrimSpace(it.Message),
+		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Level != out[j].Level {
-			return out[i].Level > out[j].Level
-		}
-		return out[i].EventId < out[j].EventId
-	})
 	return out
 }
 
@@ -580,7 +571,6 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 		pyByID[item.EventId] = item
 	}
 
-	now := time.Now().Unix()
 	seen := map[int64]struct{}{}
 	displayEvents := make([]PredictImminentPendingItem, 0)
 	consider := func(eventID int64) {
@@ -654,7 +644,14 @@ func runPredictProWriteback(ctx context.Context, req PredictProWriteReq, gen uin
 			Reason:      eta.Reason,
 		})
 	}
-	alerts := buildPredictProAlerts(displayEvents, now)
+	// 非预约 CUD 才采用本次 Python 进度告警；刷新、关推演、ensure、切轨保留上一份。
+	alerts := oldDisp.Alerts
+	if isPredictProCUD(req.Mutation) {
+		alerts = alertsFromPython(infer.Alerts)
+	}
+	if alerts == nil {
+		alerts = []PredictProAlert{}
+	}
 	pending := filterClosedForecastPending(pendingFromDisplay(displayEvents), closed, cat)
 
 	if pendingKey, kerr := cachekit.PredictProImminentPendingKey(deviceNo); kerr == nil {

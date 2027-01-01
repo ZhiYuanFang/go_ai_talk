@@ -141,7 +141,7 @@
                 <div id="predictOverviewDisplayFail" class="muted" style="display:none;margin:0 0 8px;line-height:1.6;"></div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
-                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开往常规律、最多 3 条影响事件与本次结论。</div>
+                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开本来预计、最多 3 条其它事件与调整后钟点。</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
                     <table>
                         <thead>
@@ -847,39 +847,28 @@
             if(!reason || typeof reason !== 'object'){
                 return '<div class="muted">暂无预测原因</div>';
             }
-            const usual = reason.usual || {};
+            const baseline = reason.baseline || {};
             const conclusion = reason.conclusion || {};
             const influences = Array.isArray(reason.influences) ? reason.influences.slice(0, 3) : [];
-            const usualBits = [];
-            if(Number(usual.gapSec) > 0) usualBits.push('往常间隔约 ' + formatReasonDuration(usual.gapSec));
-            if(Number(usual.durationSec) > 0) usualBits.push('已观察用时约 ' + formatReasonDuration(usual.durationSec));
-            if(Number(usual.amount) > 0) usualBits.push('已观察用量约 ' + usual.amount + (usual.unit || ''));
-            const usualText = usualBits.length ? usualBits.join('，') : '往常规律样本不足';
+            const baseBits = [];
+            if(Number(baseline.nextAt) > 0){
+                baseBits.push((formatPredictUnix(baseline.nextAt).text || baseline.nextAt));
+            }
+            if(baseline.expectKind === 'duration' && Number(baseline.expectDurationSec) > 0){
+                baseBits.push('用时约 ' + formatReasonDuration(baseline.expectDurationSec));
+            }
+            if(baseline.expectKind === 'amount' && Number(baseline.expectAmount) > 0){
+                baseBits.push('用量约 ' + baseline.expectAmount + (baseline.expectUnit || ''));
+            }
             const infBits = influences.map(function(inf){
                 const title = inf.title || inf.eventId || '记录';
                 const clock = formatPredictUnix(inf.startAt).text || '';
-                if(inf.droppedPoint){
-                    return '抽掉 ' + title + ' ' + clock + ' 后本次点消失';
-                }
-                if(inf.expectEndAtDeltaSec != null && Number(conclusion.expectEndAt) > 0 && inf.nextAtDeltaSec == null){
-                    const d = Number(inf.expectEndAtDeltaSec) || 0;
-                    return '抽掉 ' + title + ' ' + clock + ' 后结束时刻变化 ' + (d > 0 ? '+' : '') + d + ' 秒';
-                }
-                const d = Number(inf.nextAtDeltaSec) || 0;
-                let line = '抽掉 ' + title + ' ' + clock + ' 后时刻变化 ' + (d > 0 ? '+' : '') + d + ' 秒';
-                if(Number(inf.expectDurationDeltaSec)){
-                    line += '，用时变化 ' + inf.expectDurationDeltaSec + ' 秒';
-                }
-                if(Number(inf.expectAmountDelta)){
-                    line += '，用量变化 ' + inf.expectAmountDelta;
-                }
-                return line;
+                return (clock ? clock + ' ' : '') + title;
             });
             const conclBits = [];
             if(Number(conclusion.nextAt) > 0){
-                conclBits.push('本次预测 ' + (formatPredictUnix(conclusion.nextAt).text || conclusion.nextAt));
+                conclBits.push(formatPredictUnix(conclusion.nextAt).text || conclusion.nextAt);
             }
-            if(Number(conclusion.gapSec) > 0) conclBits.push('间隔 ' + formatReasonDuration(conclusion.gapSec));
             if(conclusion.expectKind === 'duration' && Number(conclusion.expectDurationSec) > 0){
                 conclBits.push('用时约 ' + formatReasonDuration(conclusion.expectDurationSec));
             }
@@ -891,9 +880,9 @@
             }
             const summary = String(reason.summary || '').trim();
             return '<div style="line-height:1.6;">' +
-                '<div><strong>往常规律</strong>：' + escapeHtml(usualText) + '</div>' +
-                '<div><strong>影响事件</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '近窗抽掉后变化不明显') + '</div>' +
-                '<div><strong>本次结论</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
+                '<div><strong>本来预计</strong>：' + escapeHtml(baseBits.length ? baseBits.join('，') : '暂无') + '</div>' +
+                '<div><strong>其它事件</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '上次开始后没有其它记录') + '</div>' +
+                '<div><strong>调整后</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
                 (summary ? '<div class="muted">' + escapeHtml(summary) + '</div>' : '') +
                 '</div>';
         }
