@@ -104,8 +104,9 @@ type DeviceInternalEventAddReq struct {
 	ExtraNames    string `json:"extraNames"`
 	Unit          string `json:"unit"`
 	ParentId      int64  `json:"parentId"`
-	IsAppointment int    `json:"isAppointment" dc:"1=预约事件，默认 0"`
-	MergePredict  int    `json:"mergePredict" dc:"1=合并预测，默认 0；仅有子根可开"`
+	IsAppointment     int     `json:"isAppointment" dc:"1=预约事件，默认 0"`
+	MergePredict      int     `json:"mergePredict" dc:"1=合并预测，默认 0；仅有子根可开"`
+	InfluenceEventIds []int64 `json:"influenceEventIds" dc:"影响本事件的事件 id 列表，默认空"`
 }
 
 type DeviceInternalEventAddRes struct{}
@@ -119,8 +120,9 @@ type DeviceInternalEventUpdateReq struct {
 	Unit       string `json:"unit"`
 	// ParentId 非空时修改 parent_id；省略或 null 表示不修改父节点。
 	ParentId      *int64 `json:"parentId"`
-	IsAppointment int    `json:"isAppointment" dc:"1=预约事件，默认 0"`
-	MergePredict  int    `json:"mergePredict" dc:"1=合并预测，默认 0；仅有子根可开"`
+	IsAppointment     int      `json:"isAppointment" dc:"1=预约事件，默认 0"`
+	MergePredict      int      `json:"mergePredict" dc:"1=合并预测，默认 0；仅有子根可开"`
+	InfluenceEventIds *[]int64 `json:"influenceEventIds" dc:"影响本事件的事件；省略表示不修改"`
 }
 
 type DeviceInternalEventUpdateRes struct{}

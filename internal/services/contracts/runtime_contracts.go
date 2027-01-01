@@ -91,9 +91,10 @@ type DeviceAdminContract interface {
 	ListWxPage(ctx context.Context, page, pageSize int, q string) (WxPageResult, error)
 	// TouchLastAPIAccess 记录设备最近一次对外 HTTP API（网关边缘或 internal 调用）。
 	TouchLastAPIAccess(ctx context.Context, deviceNo, apiPath string, atUnixSec int64) error
-	AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int) (int64, error)
+	AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int, influenceEventIds []int64) (int64, error)
 	ListEvents(ctx context.Context) ([]entity.Event, error)
-	UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int) error
+	// UpdateEvent 的 influenceEventIds 为 nil 表示不改名单；非 nil（含空切片）表示覆盖写入。
+	UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int, influenceEventIds *[]int64) error
 	DeleteEvent(ctx context.Context, id int64) error
 	ListQAPage(ctx context.Context, page, pageSize int) (QaPageResult, error)
 	DeleteQA(ctx context.Context, id int64) error

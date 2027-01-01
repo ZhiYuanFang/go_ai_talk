@@ -35,11 +35,19 @@ func AdminEventAdd(r *ghttp.Request, c *AdminCtrl) {
 		writeDeviceAdminFail(r, gcode.CodeInvalidParameter, err.Error())
 		return
 	}
+	influenceIDs, influenceSubmitted, err := parseEventInfluenceEventIDs(r)
+	if err != nil {
+		writeDeviceAdminFail(r, gcode.CodeInvalidParameter, err.Error())
+		return
+	}
+	if !influenceSubmitted {
+		influenceIDs = []int64{}
+	}
 	parentID := r.GetForm("parentId").Int64()
 	if parentID < 0 {
 		parentID = 0
 	}
-	eventID, err := c.Admin.AddEvent(ctx, name, eventType, extraNames, color, unit, "", parentID, isAppointment, mergePredict)
+	eventID, err := c.Admin.AddEvent(ctx, name, eventType, extraNames, color, unit, "", parentID, isAppointment, mergePredict, influenceIDs)
 	if err != nil {
 		writeDeviceAdminEventErr(r, err)
 		return
@@ -50,7 +58,7 @@ func AdminEventAdd(r *ghttp.Request, c *AdminCtrl) {
 		return
 	}
 	if logoPath != "" {
-		if err := c.Admin.UpdateEvent(ctx, eventID, name, eventType, extraNames, color, unit, logoPath, nil, isAppointment, mergePredict); err != nil {
+		if err := c.Admin.UpdateEvent(ctx, eventID, name, eventType, extraNames, color, unit, logoPath, nil, isAppointment, mergePredict, &influenceIDs); err != nil {
 			writeDeviceAdminEventErr(r, err)
 			return
 		}
@@ -84,6 +92,15 @@ func AdminEventUpdate(r *ghttp.Request, c *AdminCtrl) {
 		writeDeviceAdminFail(r, gcode.CodeInvalidParameter, err.Error())
 		return
 	}
+	influenceIDs, influenceSubmitted, err := parseEventInfluenceEventIDs(r)
+	if err != nil {
+		writeDeviceAdminFail(r, gcode.CodeInvalidParameter, err.Error())
+		return
+	}
+	var influencePtr *[]int64
+	if influenceSubmitted {
+		influencePtr = &influenceIDs
+	}
 	logoPath, err := saveEventLogoFromRequest(ctx, r)
 	if err != nil {
 		writeDeviceAdminFail(r, gcode.CodeInvalidParameter, err.Error())
@@ -93,7 +110,7 @@ func AdminEventUpdate(r *ghttp.Request, c *AdminCtrl) {
 	if parentID, ok := eventParentIDFromMultipart(r); ok {
 		parentPtr = &parentID
 	}
-	if err := c.Admin.UpdateEvent(ctx, id, name, eventType, extraNames, color, unit, logoPath, parentPtr, isAppointment, mergePredict); err != nil {
+	if err := c.Admin.UpdateEvent(ctx, id, name, eventType, extraNames, color, unit, logoPath, parentPtr, isAppointment, mergePredict, influencePtr); err != nil {
 		writeDeviceAdminEventErr(r, err)
 		return
 	}
@@ -129,6 +146,29 @@ func parseEventMultipartFields(r *ghttp.Request) (name string, eventType string,
 	isAppointment = parseBoolFormFlag(r.GetForm("isAppointment").String())
 	mergePredict = parseBoolFormFlag(r.GetForm("mergePredict").String())
 	return name, eventType, extraNames, color, unit, isAppointment, mergePredict, nil
+}
+
+// parseEventInfluenceEventIDs 解析表单 influenceEventIds。未提交该字段时 submitted=false。
+func parseEventInfluenceEventIDs(r *ghttp.Request) (ids []int64, submitted bool, err error) {
+	if r.Request.MultipartForm == nil {
+		return nil, false, nil
+	}
+	vals, ok := r.Request.MultipartForm.Value["influenceEventIds"]
+	if !ok {
+		return nil, false, nil
+	}
+	raw := ""
+	if len(vals) > 0 {
+		raw = vals[0]
+	}
+	ids, err = device.ParseInfluenceEventIDsForm(raw)
+	if err != nil {
+		return nil, true, err
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	return ids, true, nil
 }
 
 // parseBoolFormFlag 解析表单 0/1 类标志；1/true/on/yes 为 1，其余为 0。

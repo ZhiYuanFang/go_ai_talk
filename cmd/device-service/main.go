@@ -44,6 +44,10 @@ func main() {
 		glog.Fatalf(ctx, "event merge_predict schema ensure failed: %v", err)
 		return
 	}
+	if err := device.EnsureEventInfluenceEventIdsColumn(ctx); err != nil {
+		glog.Fatalf(ctx, "event influence_event_ids schema ensure failed: %v", err)
+		return
+	}
 	if err := device.EnsureAppointmentNextTable(ctx); err != nil {
 		glog.Fatalf(ctx, "appointment_next schema ensure failed: %v", err)
 		return

@@ -152,9 +152,10 @@ func (s *service) InsertOrGetEventByNeedle(ctx context.Context, needle string, e
 		return entity.Event{}, errors.New("事件名为空")
 	}
 	created := entity.Event{
-		Name:      needle,
-		EventType: NormalizeEventType(eventType),
-		Unit:      strings.TrimSpace(unit),
+		Name:              needle,
+		EventType:         NormalizeEventType(eventType),
+		Unit:              strings.TrimSpace(unit),
+		InfluenceEventIds: entity.InfluenceEventIDList{},
 	}
 	if _, insErr := dao.Event.Ctx(ctx).Insert(&created); insErr != nil {
 		// 并发或重复名称可能导致唯一约束失败，后续回读仍可拿到已有行。
@@ -211,6 +212,9 @@ func (s *service) ApplyDeepSeekEventExtractPersistence(ctx context.Context, out 
 	}
 	targetName = out.Name
 	out.EventType = NormalizeEventType(out.EventType)
+	if out.InfluenceEventIds == nil {
+		out.InfluenceEventIds = entity.InfluenceEventIDList{}
+	}
 	if _, err := dao.Event.Ctx(ctx).Insert(&out); err != nil {
 		return entity.Event{}, "", err
 	}
@@ -241,7 +245,7 @@ func (s *service) List(ctx context.Context) ([]entity.User, error) {
 func eventListFields() []interface{} {
 	c := dao.Event.Columns()
 	return []interface{}{
-		c.Id, c.Name, c.EventType, c.Unit, c.ExtraNames, c.Logo, c.Color, c.ParentId, c.IsAppointment, c.MergePredict,
+		c.Id, c.Name, c.EventType, c.Unit, c.ExtraNames, c.Logo, c.Color, c.ParentId, c.IsAppointment, c.MergePredict, c.InfluenceEventIds,
 	}
 }
 
@@ -366,12 +370,15 @@ func validateEventParentChange(ctx context.Context, eventID, newParentID int64) 
 func normalizeEventRows(rows []entity.Event) {
 	for i := range rows {
 		rows[i].Logo = NormalizeEventLogoStored(rows[i].Logo)
+		if rows[i].InfluenceEventIds == nil {
+			rows[i].InfluenceEventIds = entity.InfluenceEventIDList{}
+		}
 	}
 }
 
 // AddEvent 新增事件字典。
 // mergePredict 入参保留与 Update 对称；新增时尚无子节点，写库恒为 0。
-func (s *service) AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int) (int64, error) {
+func (s *service) AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int, influenceEventIds []int64) (int64, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return 0, errors.New("事件名称不能为空")
@@ -407,16 +414,21 @@ func (s *service) AddEvent(ctx context.Context, name string, eventType string, e
 		return 0, ErrEventExists
 	}
 	logoPath = NormalizeEventLogoStored(logoPath)
+	influence, err := resolveInfluenceEventIDsForWrite(ctx, 0, influenceEventIds)
+	if err != nil {
+		return 0, err
+	}
 	result, err := dao.Event.Ctx(ctx).Data(g.Map{
-		dao.Event.Columns().Name:          name,
-		dao.Event.Columns().EventType:     eventType,
-		dao.Event.Columns().Unit:          strings.TrimSpace(unit),
-		dao.Event.Columns().ExtraNames:    strings.TrimSpace(extraNames),
-		dao.Event.Columns().Color:         strings.TrimSpace(color),
-		dao.Event.Columns().Logo:          logoPath,
-		dao.Event.Columns().ParentId:      parentID,
-		dao.Event.Columns().IsAppointment: isAppointment,
-		dao.Event.Columns().MergePredict:  mergePredict,
+		dao.Event.Columns().Name:              name,
+		dao.Event.Columns().EventType:         eventType,
+		dao.Event.Columns().Unit:              strings.TrimSpace(unit),
+		dao.Event.Columns().ExtraNames:        strings.TrimSpace(extraNames),
+		dao.Event.Columns().Color:             strings.TrimSpace(color),
+		dao.Event.Columns().Logo:              logoPath,
+		dao.Event.Columns().ParentId:          parentID,
+		dao.Event.Columns().IsAppointment:     isAppointment,
+		dao.Event.Columns().MergePredict:      mergePredict,
+		dao.Event.Columns().InfluenceEventIds: encodeInfluenceEventIDs(influence),
 	}).Insert()
 	if err != nil {
 		msg := strings.ToLower(err.Error())
@@ -460,7 +472,7 @@ func (s *service) CountNonLeafEvents(ctx context.Context) (int, error) {
 
 // UpdateEvent 更新事件字典；parentID 非 nil 时同时修改 parent_id（0 表示升为根）。
 // isAppointment 为 0/1 预约标志；mergePredict 仅有子根可置 1，否则强制 0。
-func (s *service) UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int) error {
+func (s *service) UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int, influenceEventIds *[]int64) error {
 	if id <= 0 {
 		return errors.New("事件ID无效")
 	}
@@ -518,6 +530,13 @@ func (s *service) UpdateEvent(ctx context.Context, id int64, name string, eventT
 		dao.Event.Columns().IsAppointment: isAppointment,
 		dao.Event.Columns().MergePredict:  mergePredict,
 	}
+	if influenceEventIds != nil {
+		influence, ferr := resolveInfluenceEventIDsForWrite(ctx, id, *influenceEventIds)
+		if ferr != nil {
+			return ferr
+		}
+		data[dao.Event.Columns().InfluenceEventIds] = encodeInfluenceEventIDs(influence)
+	}
 	if parentID != nil {
 		data[dao.Event.Columns().ParentId] = targetParent
 	}
@@ -572,6 +591,9 @@ func (s *service) DeleteEvent(ctx context.Context, id int64) error {
 		if clearErr := clearMergePredictIfChildlessRoot(ctx, parentOfDeleted); clearErr != nil {
 			glog.Warningf(ctx, "[event-merge-predict] clear parent after delete failed parentId=%d err=%v", parentOfDeleted, clearErr)
 		}
+	}
+	if stripErr := stripDeletedEventFromInfluenceLists(ctx, id); stripErr != nil {
+		glog.Warningf(ctx, "[event-influence] strip deleted id=%d from lists failed err=%v", id, stripErr)
 	}
 	refreshEventOptionsCacheAfterMutate(ctx)
 	return nil

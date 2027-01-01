@@ -10,6 +10,25 @@ import (
 	"time"
 )
 
+func TestAlertJSONKeepsJudgedAt(t *testing.T) {
+	raw := []byte(`{"level":2,"eventId":11,"code":"progress_high","message":"依据 01-01 12:22","judgedAt":1798777320}`)
+	var got Alert
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.JudgedAt != 1798777320 || got.EventId != 11 || got.Message == "" {
+		t.Fatalf("alert=%+v", got)
+	}
+	missing := []byte(`{"level":1,"eventId":7,"code":"progress_low","message":"依据 12-31 21:05"}`)
+	var old Alert
+	if err := json.Unmarshal(missing, &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.JudgedAt != 0 || old.EventId != 7 || old.Code != "progress_low" {
+		t.Fatalf("old alert=%+v", old)
+	}
+}
+
 func TestStatusDistinguishesTrainedUntrainedUnreachable(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/internal/status", func(w http.ResponseWriter, r *http.Request) {

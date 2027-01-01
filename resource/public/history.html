@@ -534,6 +534,133 @@
             return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate()) + ' ' + formatClock(dt);
         }
 
+        function localDayStart(dt){
+            return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+        }
+
+        function formatPredictHm(dt){
+            return pad2(dt.getHours()) + ':' + pad2(dt.getMinutes());
+        }
+
+        function formatRelativeCalendarDay(day, now){
+            const d = localDayStart(day);
+            const t = localDayStart(now || new Date());
+            const offset = Math.round((d.getTime() - t.getTime()) / 86400000);
+            if(offset === -2) return '前天';
+            if(offset === -1) return '昨天';
+            if(offset === 0) return '今天';
+            if(offset === 1) return '明天';
+            if(offset === 2) return '后天';
+            if(d.getFullYear() === t.getFullYear()){
+                return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+            }
+            return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+        }
+
+        function formatPredictRelativeClock(sec, now){
+            const n = Number(sec);
+            if(!n || n <= 0){ return ''; }
+            const dt = new Date(n * 1000);
+            if(Number.isNaN(dt.getTime())){ return ''; }
+            const viewNow = now || new Date();
+            const hm = formatPredictHm(dt);
+            if(localDayStart(dt).getTime() === localDayStart(viewNow).getTime()){
+                return hm;
+            }
+            return formatRelativeCalendarDay(dt, viewNow) + ' ' + hm;
+        }
+
+        function shanghaiMmDdHm(sec){
+            const n = Number(sec);
+            if(!n || n <= 0){ return ''; }
+            const dt = new Date(n * 1000);
+            if(Number.isNaN(dt.getTime())){ return ''; }
+            const parts = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Shanghai',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false
+            }).formatToParts(dt);
+            const pick = function(type){
+                const hit = parts.find(function(p){ return p.type === type; });
+                return hit ? hit.value : '';
+            };
+            return pick('month') + '-' + pick('day') + ' ' + pick('hour') + ':' + pick('minute');
+        }
+
+        function collectReasonUnix(reason){
+            const out = [];
+            const push = function(v){
+                const n = Number(v);
+                if(n > 0) out.push(n);
+            };
+            if(!reason || typeof reason !== 'object'){ return out; }
+            const baseline = reason.baseline || {};
+            const conclusion = reason.conclusion || {};
+            const usual = reason.usual || {};
+            push(baseline.nextAt);
+            push(conclusion.nextAt);
+            push(conclusion.expectEndAt);
+            (Array.isArray(reason.influences) ? reason.influences : []).forEach(function(inf){
+                push(inf && inf.startAt);
+            });
+            (Array.isArray(usual.recentStarts) ? usual.recentStarts : []).forEach(push);
+            return out;
+        }
+
+        function translateReasonSummary(reason, now){
+            let summary = String((reason && reason.summary) || '').trim();
+            if(!summary){ return ''; }
+            collectReasonUnix(reason).forEach(function(ts){
+                const raw = shanghaiMmDdHm(ts);
+                const rel = formatPredictRelativeClock(ts, now);
+                if(raw && rel){
+                    summary = summary.split(raw).join(rel);
+                }
+            });
+            return summary;
+        }
+
+        function parseMmDdHmClock(text, now){
+            const m = String(text || '').match(/(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
+            if(!m){ return 0; }
+            const viewNow = now || new Date();
+            let year = viewNow.getFullYear();
+            const month = Number(m[1]) - 1;
+            const day = Number(m[2]);
+            const hour = Number(m[3]);
+            const minute = Number(m[4]);
+            let dt = new Date(year, month, day, hour, minute, 0);
+            const deltaDays = Math.round((localDayStart(dt).getTime() - localDayStart(viewNow).getTime()) / 86400000);
+            if(deltaDays > 180){
+                dt = new Date(year - 1, month, day, hour, minute, 0);
+            }else if(deltaDays < -180){
+                dt = new Date(year + 1, month, day, hour, minute, 0);
+            }
+            return Math.floor(dt.getTime() / 1000);
+        }
+
+        function formatAlertMessage(alert, now){
+            const msg = String((alert && alert.message) || '');
+            let judged = Number((alert && (alert.judgedAt || alert.judged_at)) || 0);
+            if(!(judged > 0)){
+                judged = parseMmDdHmClock(msg, now);
+            }
+            if(!(judged > 0)){ return msg; }
+            const clock = formatPredictRelativeClock(judged, now);
+            if(!clock){ return msg; }
+            if(/依据\s+\d{2}-\d{2}\s+\d{2}:\d{2}/.test(msg)){
+                return msg.replace(/依据\s+\d{2}-\d{2}\s+\d{2}:\d{2}/, '依据 ' + clock);
+            }
+            const shanghai = shanghaiMmDdHm(judged);
+            if(shanghai && msg.indexOf(shanghai) >= 0){
+                return msg.split(shanghai).join(clock);
+            }
+            return msg.replace(/\d{2}-\d{2}\s+\d{2}:\d{2}/, clock);
+        }
+
         const EVENT_TYPE_LABELS = { number: '计数', time: '计时', one: '一次性' };
 
         function normalizeEventType(t){
@@ -812,14 +939,14 @@
             });
         }
 
-        // 预测上报：unix 秒 → 本地可读 + title 保留原值便于核对
+        // 预测时刻：unix 秒 → 相对自然日时分 + title 保留原值便于核对
         function formatPredictUnix(sec){
             const n = Number(sec);
             if(!n || n <= 0){
                 return { text: '', title: '' };
             }
             return {
-                text: new Date(n * 1000).toLocaleString(),
+                text: formatPredictRelativeClock(n),
                 title: String(n)
             };
         }
@@ -878,7 +1005,7 @@
             if(Number(conclusion.expectEndAt) > 0){
                 conclBits.push('预计结束 ' + (formatPredictUnix(conclusion.expectEndAt).text || conclusion.expectEndAt));
             }
-            const summary = String(reason.summary || '').trim();
+            const summary = translateReasonSummary(reason);
             return '<div style="line-height:1.6;">' +
                 '<div><strong>本来预计</strong>：' + escapeHtml(baseBits.length ? baseBits.join('，') : '暂无') + '</div>' +
                 '<div><strong>其它事件</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '上次开始后没有其它记录') + '</div>' +
@@ -1135,7 +1262,7 @@
                         '<td>' + escapeHtml(it.level) + '</td>' +
                         '<td>' + escapeHtml(it.eventId) + '</td>' +
                         '<td>' + escapeHtml(it.code) + '</td>' +
-                        '<td>' + escapeHtml(it.message) + '</td>';
+                        '<td>' + escapeHtml(formatAlertMessage(it)) + '</td>';
                     alertBody.appendChild(tr);
                 });
             }

@@ -19,10 +19,11 @@ type VoiceAdminPredictDeviceOverviewAccount struct {
 
 // VoiceAdminPredictDeviceOverviewAlert Pro 预警项。
 type VoiceAdminPredictDeviceOverviewAlert struct {
-	Level   int    `json:"level"`
-	EventId int64  `json:"eventId"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Level    int    `json:"level"`
+	EventId  int64  `json:"eventId"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	JudgedAt int64  `json:"judgedAt,omitempty"`
 }
 
 // VoiceAdminPredictDeviceOverviewML 宝宝机器学习态。

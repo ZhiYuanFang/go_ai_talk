@@ -45,10 +45,11 @@ type DevicePredictProSnapshotGetRes struct {
 
 // PredictProAlertItem 结构化告警。
 type PredictProAlertItem struct {
-	Level   int    `json:"level"`
-	EventId int64  `json:"eventId"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Level    int    `json:"level"`
+	EventId  int64  `json:"eventId"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	JudgedAt int64  `json:"judgedAt,omitempty"`
 }
 
 // VoiceInternalPredictProRecomputeReq CUD 后 Pro 重算。
@@ -125,15 +126,15 @@ type VoiceInternalPredictProAfterWriteReq struct {
 // VoiceInternalPredictProWritebackReq history CUD 后由 voice 取 JSON 并写回 Pro 键。
 type VoiceInternalPredictProWritebackReq struct {
 	g.Meta                `path:"/voice/internal/api/predict/pro/writeback" method:"post" tags:"voice" summary:"内部-Pro 写回"`
-	DeviceNo              string  `json:"deviceNo" v:"required"`
-	Mutation              string  `json:"mutation"`
-	CreatedNonAppointment bool    `json:"createdNonAppointment"`
-	WxId                  int64   `json:"wxId"`
-	HistoryId             int64   `json:"historyId"`
-	EventId               int64   `json:"eventId"`
-	EventNumber           int64   `json:"eventNumber"`
-	StartTime             int64   `json:"startTime"`
-	EndTime               int64   `json:"endTime"`
+	DeviceNo              string `json:"deviceNo" v:"required"`
+	Mutation              string `json:"mutation"`
+	CreatedNonAppointment bool   `json:"createdNonAppointment"`
+	WxId                  int64  `json:"wxId"`
+	HistoryId             int64  `json:"historyId"`
+	EventId               int64  `json:"eventId"`
+	EventNumber           int64  `json:"eventNumber"`
+	StartTime             int64  `json:"startTime"`
+	EndTime               int64  `json:"endTime"`
 }
 
 // VoiceInternalPredictProWritebackRes 空。

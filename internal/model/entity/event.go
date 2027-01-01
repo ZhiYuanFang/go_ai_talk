@@ -14,6 +14,7 @@ type Event struct {
 	Color         string `json:"color"         ` //
 	Logo          string `json:"logo"          ` //
 	ParentId      int64  `json:"parentId"      ` // 父类ID
-	IsAppointment int    `json:"isAppointment" ` // 1=预约事件（疫苗等；不按作息间隔预测）
-	MergePredict  int    `json:"mergePredict"  ` // 1=合并预测（仅有子根；供 Flutter 算法）
+	IsAppointment     int                   `json:"isAppointment"     ` // 1=预约事件（疫苗等；不按作息间隔预测）
+	MergePredict      int                   `json:"mergePredict"      ` // 1=合并预测（仅有子根；供 Flutter 算法）
+	InfluenceEventIds InfluenceEventIDList  `json:"influenceEventIds" ` // 影响本事件的事件 id 列表；空=不受其它事件影响
 }

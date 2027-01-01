@@ -37,3 +37,22 @@ func TestPredictProSSEPayloadSplitsAppAndHub(t *testing.T) {
 		}
 	}
 }
+
+func TestPredictProSSEPayloadKeepsAlertJudgedAt(t *testing.T) {
+	payload := `{"deviceNo":"baby-a","alerts":[{"level":2,"eventId":11,"code":"progress_high","message":"依据 12:22","judgedAt":1798777320}],"displayStatus":"ready"}`
+	for _, wxID := range []int64{0, 9} {
+		got := predictProSSEPayloadForConn(wxID, payload)
+		var obj map[string]interface{}
+		if err := json.Unmarshal([]byte(got), &obj); err != nil {
+			t.Fatal(err)
+		}
+		alerts, _ := obj["alerts"].([]interface{})
+		if len(alerts) != 1 {
+			t.Fatalf("wxID=%d alerts=%v", wxID, obj["alerts"])
+		}
+		row, _ := alerts[0].(map[string]interface{})
+		if int64(row["judgedAt"].(float64)) != 1798777320 {
+			t.Fatalf("wxID=%d judgedAt=%v", wxID, row["judgedAt"])
+		}
+	}
+}

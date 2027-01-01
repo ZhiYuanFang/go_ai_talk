@@ -49,10 +49,11 @@ type ActiveEtaPredict struct {
 
 // Alert 结构化节律告警。
 type Alert struct {
-	Level   int    `json:"level"`
-	EventId int64  `json:"eventId"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Level    int    `json:"level"`
+	EventId  int64  `json:"eventId"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	JudgedAt int64  `json:"judgedAt,omitempty"`
 }
 
 // InferResult 推理响应。

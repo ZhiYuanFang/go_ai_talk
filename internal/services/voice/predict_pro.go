@@ -15,10 +15,11 @@ import (
 
 // PredictProAlert Redis/snapshot 告警项。
 type PredictProAlert struct {
-	Level   int    `json:"level"`
-	EventId int64  `json:"eventId"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Level    int    `json:"level"`
+	EventId  int64  `json:"eventId"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	JudgedAt int64  `json:"judgedAt,omitempty"`
 }
 
 func loadJSONList[T any](ctx context.Context, key string) []T {

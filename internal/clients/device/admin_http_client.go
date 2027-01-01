@@ -181,23 +181,27 @@ func (c *httpDeviceAdminClient) TouchLastAPIAccess(ctx context.Context, deviceNo
 	}, nil)
 }
 
-func (c *httpDeviceAdminClient) AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int) (int64, error) {
+func (c *httpDeviceAdminClient) AddEvent(ctx context.Context, name string, eventType string, extraNames, color, unit, logoPath string, parentID int64, isAppointment, mergePredict int, influenceEventIds []int64) (int64, error) {
 	if isAppointment != 0 {
 		isAppointment = 1
 	}
 	if mergePredict != 0 {
 		mergePredict = 1
 	}
+	if influenceEventIds == nil {
+		influenceEventIds = []int64{}
+	}
 	err := c.doJSON(ctx, http.MethodPost, "/device/internal/api/event/add", nil, map[string]interface{}{
-		"name":          strings.TrimSpace(name),
-		"eventType":     normalizeEventType(eventType),
-		"extraNames":    strings.TrimSpace(extraNames),
-		"color":         strings.TrimSpace(color),
-		"unit":          strings.TrimSpace(unit),
-		"logo":          strings.TrimSpace(logoPath),
-		"parentId":      parentID,
-		"isAppointment": isAppointment,
-		"mergePredict":  mergePredict,
+		"name":               strings.TrimSpace(name),
+		"eventType":          normalizeEventType(eventType),
+		"extraNames":         strings.TrimSpace(extraNames),
+		"color":              strings.TrimSpace(color),
+		"unit":               strings.TrimSpace(unit),
+		"logo":               strings.TrimSpace(logoPath),
+		"parentId":           parentID,
+		"isAppointment":      isAppointment,
+		"mergePredict":       mergePredict,
+		"influenceEventIds":  influenceEventIds,
 	}, nil)
 	return 0, err
 }
@@ -210,7 +214,7 @@ func (c *httpDeviceAdminClient) ListEvents(ctx context.Context) ([]entity.Event,
 	return out.List, err
 }
 
-func (c *httpDeviceAdminClient) UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int) error {
+func (c *httpDeviceAdminClient) UpdateEvent(ctx context.Context, id int64, name string, eventType string, extraNames, color, unit, logoPath string, parentID *int64, isAppointment, mergePredict int, influenceEventIds *[]int64) error {
 	if isAppointment != 0 {
 		isAppointment = 1
 	}
@@ -230,6 +234,13 @@ func (c *httpDeviceAdminClient) UpdateEvent(ctx context.Context, id int64, name 
 	}
 	if parentID != nil {
 		body["parentId"] = normalizeEventParentID(*parentID)
+	}
+	if influenceEventIds != nil {
+		ids := *influenceEventIds
+		if ids == nil {
+			ids = []int64{}
+		}
+		body["influenceEventIds"] = ids
 	}
 	return c.doJSON(ctx, http.MethodPost, "/device/internal/api/event/update", nil, body, nil)
 }

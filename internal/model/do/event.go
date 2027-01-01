@@ -19,6 +19,7 @@ type Event struct {
 	Color         interface{} //
 	Logo          interface{} //
 	ParentId      interface{} // 父类ID
-	IsAppointment interface{} // 1=预约事件
-	MergePredict  interface{} // 1=合并预测（仅有子根）
+	IsAppointment     interface{} // 1=预约事件
+	MergePredict      interface{} // 1=合并预测（仅有子根）
+	InfluenceEventIds interface{} // 影响本事件的事件 id JSON 数组
 }

@@ -147,10 +147,11 @@ func (c *VoiceAdminPredictReportCtrl) DeviceOverviewGet(ctx context.Context, req
 	alerts := make([]v1.VoiceAdminPredictDeviceOverviewAlert, 0, len(ov.ProAlerts))
 	for _, it := range ov.ProAlerts {
 		alerts = append(alerts, v1.VoiceAdminPredictDeviceOverviewAlert{
-			Level:   it.Level,
-			EventId: it.EventId,
-			Code:    it.Code,
-			Message: it.Message,
+			Level:    it.Level,
+			EventId:  it.EventId,
+			Code:     it.Code,
+			Message:  it.Message,
+			JudgedAt: it.JudgedAt,
 		})
 	}
 	etas := make([]v1.PredictActiveEtaItem, 0, len(ov.ProActiveEtas))
