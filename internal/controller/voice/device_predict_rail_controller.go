@@ -76,11 +76,7 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 	if err != nil {
 		return nil, err
 	}
-	// 先返回旧展示，再异步要求 Python 近窗重训后写回；该次写回可突破 1 小时留旧。
-	voice.StartPredictProWriteback(voice.PredictProWriteReq{
-		DeviceNo: deviceNo,
-		Mutation: "rebuild",
-	})
+	// 快照 GET 只读当前 Redis 展示；写回与近窗重训不挂在这次读取上。
 	events := make([]v1.PredictImminentPendingEventItem, 0, len(disp.Events))
 	for _, it := range disp.Events {
 		item := v1.PredictImminentPendingEventItem{

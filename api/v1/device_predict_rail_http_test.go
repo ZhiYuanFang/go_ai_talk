@@ -27,6 +27,11 @@ func TestDevicePredictProSnapshotJSONOmitsHubFailFields(t *testing.T) {
 	if got["message"] != "这次预测更新失败，暂时仍显示上一份结果" {
 		t.Fatalf("message=%v", got["message"])
 	}
+	for _, key := range []string{"events", "alerts", "activeEtas"} {
+		if _, ok := got[key]; !ok {
+			t.Fatalf("app snapshot must include %s", key)
+		}
+	}
 	for _, key := range []string{"displayFailReason", "displayFailMessage", "displayFailDetail"} {
 		if _, ok := got[key]; ok {
 			t.Fatalf("app snapshot must omit %s", key)
