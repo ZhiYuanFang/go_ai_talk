@@ -809,6 +809,7 @@ tr.row-selected td {
 	height: 96px;
 }
 
+body.history-page button.predict-acc-day:not(.tab):not(.tab-btn):not(.secondary):not(.danger):not(.btn-ghost),
 .predict-acc-day {
 	flex: 1;
 	min-width: 0;
@@ -819,10 +820,13 @@ tr.row-selected td {
 	height: 100%;
 	border: none;
 	background: transparent;
+	box-shadow: none;
+	border-radius: 0;
 	padding: 0;
 	cursor: default;
 	color: inherit;
 	font: inherit;
+	font-weight: 400;
 }
 
 .predict-acc-day.has-sample {
@@ -862,4 +866,16 @@ tr.row-selected td {
 	margin-top: 4px;
 	color: rgba(0, 0, 0, 0.45);
 	white-space: nowrap;
+}
+
+.predict-acc-rails {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.predict-acc-rail-title {
+	margin: 0 0 8px;
+	font-size: 15px;
+	font-weight: 600;
 }

@@ -54,6 +54,7 @@
 - Hub 近全宽与左右分栏 → `admin-hub`
 - 背景循环默认禁止 → `observability`
 - `/opsx:apply` 收尾 MUST 列出需重部署的进程（或显式「不必重部署」）
+- 验证过程不自启动项目；交给用户手动启动验收 → 见 `.cursor/rules/no-auto-start-verify.mdc`
 
 ## 重要约束（评审检查项）
 
@@ -62,3 +63,4 @@
 - 归档是否合并（或 skip-specs）并删除 change，而非堆 `changes/archive/`。
 - 跨服务是否走契约（禁止跨库直查）；Redis 是否经 `cachekit`/`redismsgkit`。
 - 新增微服务是否同步 CI/overlay/runbook/ACR；新 App 路由是否完成 gateway 登记与 usage 确认。
+- 默认实现 / apply 是否未自启动项目做验证；代码完成后是否交给用户手动启动验收。

@@ -24,7 +24,10 @@ type History struct {
 	MediaType       interface{} //
 	ImageKeys       interface{} //
 	VideoKey        interface{} //
-	ExpectStartTime interface{} // 预计开始 unix 秒
-	ExpectEndTime   interface{} // 预计结束 unix 秒
-	ExpectAmount    interface{} // 预计数量（浮点）
+	ExpectStartTime    interface{} // 预计开始 unix 秒
+	ExpectEndTime      interface{} // 预计结束 unix 秒
+	ExpectAmount       interface{} // 预计数量（浮点）
+	ProExpectStartTime interface{} // Pro 预计开始 unix 秒
+	ProExpectEndTime   interface{} // Pro 预计结束 unix 秒
+	ProExpectAmount    interface{} // Pro 预计数量（浮点）
 }

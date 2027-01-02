@@ -33,11 +33,15 @@ type DevicePredictProSnapshotGetRes struct {
 
 // PredictProAlertItem 结构化告警。
 type PredictProAlertItem struct {
-	Level    int    `json:"level"`
-	EventId  int64  `json:"eventId"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	JudgedAt int64  `json:"judgedAt,omitempty"`
+	Level      int     `json:"level"`
+	EventId    int64   `json:"eventId"`
+	Code       string  `json:"code"`
+	Message    string  `json:"message"`
+	JudgedAt   int64   `json:"judgedAt,omitempty"`
+	MetricKind string  `json:"metricKind,omitempty"`
+	TodayValue float64 `json:"todayValue"`
+	UsualValue float64 `json:"usualValue"`
+	Unit       string  `json:"unit,omitempty"`
 }
 
 // VoiceInternalPredictProRecomputeReq CUD 后 Pro 重算。

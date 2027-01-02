@@ -409,11 +409,15 @@ func alertsFromPython(items []predictionclient.Alert) []PredictProAlert {
 			continue
 		}
 		out = append(out, PredictProAlert{
-			Level:    it.Level,
-			EventId:  it.EventId,
-			Code:     code,
-			Message:  strings.TrimSpace(it.Message),
-			JudgedAt: it.JudgedAt,
+			Level:      it.Level,
+			EventId:    it.EventId,
+			Code:       code,
+			Message:    strings.TrimSpace(it.Message),
+			JudgedAt:   it.JudgedAt,
+			MetricKind: strings.TrimSpace(it.MetricKind),
+			TodayValue: it.TodayValue,
+			UsualValue: it.UsualValue,
+			Unit:       strings.TrimSpace(it.Unit),
 		})
 	}
 	return out

@@ -217,6 +217,55 @@ func TestDeliverJSONClassifiesFailures(t *testing.T) {
 	})
 }
 
+func TestInferPrefixPostsCutoffAndKeepsPastNextAt(t *testing.T) {
+	var gotPath, gotSecret, gotBody string
+	inferCalled := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/internal/infer-prefix", func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotSecret = r.Header.Get("X-Device-Gateway-Internal-Secret")
+		buf := make([]byte, 1024)
+		n, _ := r.Body.Read(buf)
+		gotBody = string(buf[:n])
+		_ = json.NewEncoder(w).Encode(InferResult{
+			Ready: true,
+			Events: []EventPredict{{
+				EventId: 10,
+				NextAt:  1700000000, // 相对现在已过点，前缀契约仍须带回
+			}},
+		})
+	})
+	mux.HandleFunc("/v1/internal/infer", func(w http.ResponseWriter, r *http.Request) {
+		inferCalled = true
+		_ = json.NewEncoder(w).Encode(InferResult{Ready: true, Events: []EventPredict{}})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("PYTHON_PREDICTION_URL", srv.URL)
+	t.Setenv("DEVICE_GATEWAY_INTERNAL_SECRET", "prefix-secret")
+
+	out, err := InferPrefix(context.Background(), InferPrefixReq{
+		DeviceNo:        "baby-a",
+		BeforeStartTime: 1700003600,
+		BeforeHistoryID: 42,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/v1/internal/infer-prefix" || gotSecret != "prefix-secret" {
+		t.Fatalf("path=%s secret=%s", gotPath, gotSecret)
+	}
+	if !strings.Contains(gotBody, `"deviceNo":"baby-a"`) || !strings.Contains(gotBody, `"beforeStartTime":1700003600`) || !strings.Contains(gotBody, `"beforeHistoryId":42`) {
+		t.Fatalf("body=%s", gotBody)
+	}
+	if inferCalled {
+		t.Fatal("prefix stamp must not fall back to live infer")
+	}
+	if out == nil || len(out.Events) != 1 || out.Events[0].NextAt != 1700000000 {
+		t.Fatalf("past nextAt must be kept, got %+v", out)
+	}
+}
+
 func asCallError(err error, dest **CallError) bool {
 	if err == nil {
 		return false

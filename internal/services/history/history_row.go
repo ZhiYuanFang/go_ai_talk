@@ -30,6 +30,9 @@ func historyListSelectFields() []interface{} {
 		c.ExpectStartTime,
 		c.ExpectEndTime,
 		c.ExpectAmount,
+		c.ProExpectStartTime,
+		c.ProExpectEndTime,
+		c.ProExpectAmount,
 	}
 }
 
@@ -137,23 +140,36 @@ func optionalFloat64FromRow(v gdb.Value) *float64 {
 func historyRowToEntity(row gdb.Record) entity.History {
 	c := dao.History.Columns()
 	return entity.History{
-		Id:              row[c.Id].Int64(),
-		DeviceNo:        row[c.DeviceNo].String(),
-		EventId:         row[c.EventId].Int64(),
-		EventName:       row[c.EventName].String(),
-		EventNumber:     row[c.EventNumber].Int64(),
-		EventUnit:       row[c.EventUnit].String(),
-		StartTime:       row[c.StartTime].Int64(),
-		EndTime:         row[c.EndTime].Int64(),
-		Remark:          row[c.Remark].String(),
-		PostId:          row[c.PostId].Uint64(),
-		MediaType:       row[c.MediaType].Int(),
-		ImageKeys:       strings.TrimSpace(row[c.ImageKeys].String()),
-		VideoKey:        row[c.VideoKey].String(),
-		ExpectStartTime: optionalInt64FromRow(row[c.ExpectStartTime]),
-		ExpectEndTime:   optionalInt64FromRow(row[c.ExpectEndTime]),
-		ExpectAmount:    optionalFloat64FromRow(row[c.ExpectAmount]),
+		Id:                 row[c.Id].Int64(),
+		DeviceNo:           row[c.DeviceNo].String(),
+		EventId:            row[c.EventId].Int64(),
+		EventName:          row[c.EventName].String(),
+		EventNumber:        row[c.EventNumber].Int64(),
+		EventUnit:          row[c.EventUnit].String(),
+		StartTime:          row[c.StartTime].Int64(),
+		EndTime:            row[c.EndTime].Int64(),
+		Remark:             row[c.Remark].String(),
+		PostId:             row[c.PostId].Uint64(),
+		MediaType:          row[c.MediaType].Int(),
+		ImageKeys:          strings.TrimSpace(row[c.ImageKeys].String()),
+		VideoKey:           row[c.VideoKey].String(),
+		ExpectStartTime:    optionalInt64FromRow(row[c.ExpectStartTime]),
+		ExpectEndTime:      optionalInt64FromRow(row[c.ExpectEndTime]),
+		ExpectAmount:       optionalFloat64FromRow(row[c.ExpectAmount]),
+		ProExpectStartTime: optionalInt64FromRow(row[c.ProExpectStartTime]),
+		ProExpectEndTime:   optionalInt64FromRow(row[c.ProExpectEndTime]),
+		ProExpectAmount:    optionalFloat64FromRow(row[c.ProExpectAmount]),
 	}
+}
+
+// stripClientProExpectFields 普通写路径不得接受客户端 Pro 预计；重放是 Pro 列唯一写者。
+func stripClientProExpectFields(item *entity.History) {
+	if item == nil {
+		return
+	}
+	item.ProExpectStartTime = nil
+	item.ProExpectEndTime = nil
+	item.ProExpectAmount = nil
 }
 
 func historyInsertData(item entity.History) map[string]interface{} {
@@ -203,8 +219,19 @@ func historyExpectPatchData(expectStartTime, expectEndTime *int64, expectAmount 
 	return data
 }
 
+// historyProExpectPatchData 构造服务端重放专用 UPDATE 列集合。
+// 允许把 Pro 列写成 NULL（省略戳），与客户端 expect-batch 隔离。
+func historyProExpectPatchData(start, end *int64, amount *float64) map[string]interface{} {
+	c := dao.History.Columns()
+	return map[string]interface{}{
+		c.ProExpectStartTime: start,
+		c.ProExpectEndTime:   end,
+		c.ProExpectAmount:    amount,
+	}
+}
+
 // historyUpdateData 构造 UPDATE 列集合。
-// 业务约束：永远不包含 expect_*，避免停表/改名等路径用结构体零值抹掉已落库的预计字段。
+// 业务约束：永远不包含 expect_* / pro_expect_*，避免停表/改名等路径用结构体零值抹掉已落库的预计字段。
 func historyUpdateData(item entity.History) map[string]interface{} {
 	c := dao.History.Columns()
 	return map[string]interface{}{

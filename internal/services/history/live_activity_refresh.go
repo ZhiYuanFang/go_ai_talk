@@ -173,6 +173,7 @@ func afterHistoryMutationLiveActivityDeleted(ctx context.Context, deviceNo strin
 
 func afterHistoryMutationLiveActivityMutation(ctx context.Context, deviceNo, mutation string, createdNonAppointment bool, row *entity.History, historyID int64) {
 	invalidateImminentPending(ctx, deviceNo)
+	ScheduleProExpectReplay(deviceNo)
 	if !voiceclient.DeviceHasActivePredictProBinding(ctx, deviceNo) {
 		return
 	}

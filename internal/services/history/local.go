@@ -434,6 +434,7 @@ func AddDeviceHistory(ctx context.Context, item entity.History) (int64, error) {
 	item.DeviceNo = strings.TrimSpace(item.DeviceNo)
 	item.EventName = strings.TrimSpace(item.EventName)
 	item.Remark = strings.TrimSpace(item.Remark)
+	stripClientProExpectFields(&item)
 	if item.DeviceNo == "" {
 		return 0, fmt.Errorf("deviceNo 不能为空")
 	}
@@ -497,6 +498,7 @@ func UpdateDeviceHistory(ctx context.Context, item entity.History) error {
 	item.DeviceNo = strings.TrimSpace(item.DeviceNo)
 	item.EventName = strings.TrimSpace(item.EventName)
 	item.Remark = strings.TrimSpace(item.Remark)
+	stripClientProExpectFields(&item)
 	if item.DeviceNo == "" {
 		return fmt.Errorf("deviceNo 不能为空")
 	}

@@ -33,9 +33,12 @@ type HistoryColumns struct {
 	MediaType       string //
 	ImageKeys       string //
 	VideoKey        string //
-	ExpectStartTime string // 预计开始 unix 秒
-	ExpectEndTime   string // 预计结束 unix 秒
-	ExpectAmount    string // 预计数量（浮点）
+	ExpectStartTime    string // 预计开始 unix 秒
+	ExpectEndTime      string // 预计结束 unix 秒
+	ExpectAmount       string // 预计数量（浮点）
+	ProExpectStartTime string // Pro 预计开始 unix 秒
+	ProExpectEndTime   string // Pro 预计结束 unix 秒
+	ProExpectAmount    string // Pro 预计数量（浮点）
 }
 
 // historyColumns holds the columns for table history.
@@ -53,9 +56,12 @@ var historyColumns = HistoryColumns{
 	MediaType:       "media_type",
 	ImageKeys:       "image_keys",
 	VideoKey:        "video_key",
-	ExpectStartTime: "expect_start_time",
-	ExpectEndTime:   "expect_end_time",
-	ExpectAmount:    "expect_amount",
+	ExpectStartTime:    "expect_start_time",
+	ExpectEndTime:      "expect_end_time",
+	ExpectAmount:       "expect_amount",
+	ProExpectStartTime: "pro_expect_start_time",
+	ProExpectEndTime:   "pro_expect_end_time",
+	ProExpectAmount:    "pro_expect_amount",
 }
 
 // NewHistoryDao creates and returns a new DAO object for table data access.

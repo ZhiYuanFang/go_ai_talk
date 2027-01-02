@@ -1,5 +1,5 @@
-// 预测准确率（Hub 运维）：对齐 Flutter trend_predict_accuracy / predict-list-accuracy-bars。
-// 仅计已存 expect_start_time；命中窗 1800s；归日 Asia/Shanghai；禁止重放伪造 expect。
+// 预测准确率：对齐 Flutter trend_predict_accuracy。
+// 只读已存戳；两轨都合成分；归日 Asia/Shanghai；禁止重放伪造 expect。
 package history
 
 import (
@@ -27,20 +27,28 @@ const (
 	predictAccuracyRowLimit = 2000
 )
 
+// PredictAccuracyRail 准确率轨道：basic 读基础 expect；pro 只读 Pro 列。
+type PredictAccuracyRail string
+
+const (
+	PredictAccuracyRailBasic PredictAccuracyRail = "basic"
+	PredictAccuracyRailPro   PredictAccuracyRail = "pro"
+)
+
 // PredictAccuracyDayKey 某上海自然日（00:00）及展示用 yyyy-MM-dd。
 type PredictAccuracyDayKey struct {
-	Date      string `json:"date"`      // yyyy-MM-dd
-	DayStart  int64  `json:"dayStart"`  // 该日 00:00 unix 秒（上海）
+	Date     string `json:"date"`     // yyyy-MM-dd
+	DayStart int64  `json:"dayStart"` // 该日 00:00 unix 秒（上海）
 }
 
 // PredictAccuracyCard 单事件根（或回退 eventId）近 7 日准确率。
 type PredictAccuracyCard struct {
-	RootEventId   int64   `json:"rootEventId"`
-	Title         string  `json:"title"`
-	DailyPercents []*int  `json:"dailyPercents"` // 与 Days 等长；无样本为 null
+	RootEventId   int64  `json:"rootEventId"`
+	Title         string `json:"title"`
+	DailyPercents []*int `json:"dailyPercents"` // 与 Days 等长；无样本为 null
 }
 
-// PredictAccuracyOverview Admin 总览响应体。
+// PredictAccuracyOverview 总览响应体。
 type PredictAccuracyOverview struct {
 	Timezone string                  `json:"timezone"`
 	Days     []PredictAccuracyDayKey `json:"days"`
@@ -49,12 +57,43 @@ type PredictAccuracyOverview struct {
 
 // PredictAccuracySample 日明细单条。
 type PredictAccuracySample struct {
-	HistoryId       int64  `json:"historyId"`
-	EventId         int64  `json:"eventId"`
-	EventName       string `json:"eventName"`
-	ExpectStartTime int64  `json:"expectStartTime"`
-	ActualStartTime int64  `json:"actualStartTime"`
-	Hit             bool   `json:"hit"`
+	HistoryId         int64    `json:"historyId"`
+	EventId           int64    `json:"eventId"`
+	EventName         string   `json:"eventName"`
+	ExpectStartTime   int64    `json:"expectStartTime"`
+	ActualStartTime   int64    `json:"actualStartTime"`
+	Score             float64  `json:"score"`
+	Hit               bool     `json:"hit"`
+	ExpectAmount      *float64 `json:"expectAmount,omitempty"`
+	ActualAmount      *float64 `json:"actualAmount,omitempty"`
+	EventUnit         string   `json:"eventUnit,omitempty"`
+	ExpectDurationSec *int64   `json:"expectDurationSec,omitempty"`
+	ActualDurationSec *int64   `json:"actualDurationSec,omitempty"`
+	ExpectEndTime     *int64   `json:"expectEndTime,omitempty"`
+	ActualEndTime     *int64   `json:"actualEndTime,omitempty"`
+}
+
+var (
+	predictAccuracyNow           = time.Now
+	predictAccuracyRowsLoader    = loadPredictAccuracyWindowRows
+	predictAccuracyCatalogLoader = loadEventCatalogMap
+)
+
+// ParsePredictAccuracyRail 解析 rail；空串用缺省轨。非法值返回参数错误。
+func ParsePredictAccuracyRail(raw string, fallback PredictAccuracyRail) (PredictAccuracyRail, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		if fallback == "" {
+			return PredictAccuracyRailBasic, nil
+		}
+		return fallback, nil
+	}
+	switch PredictAccuracyRail(s) {
+	case PredictAccuracyRailBasic, PredictAccuracyRailPro:
+		return PredictAccuracyRail(s), nil
+	default:
+		return "", gerror.NewCode(gcode.CodeInvalidParameter, "rail 须为 basic 或 pro")
+	}
 }
 
 // shanghaiLoc 加载 Asia/Shanghai；失败则固定 +8。
@@ -135,18 +174,121 @@ func loadEventCatalogMap(ctx context.Context) map[int64]entity.Event {
 	return out
 }
 
-// loadPredictAccuracyWindowRows 一次拉近窗内带正 expect_start_time 的 history 行。
-func loadPredictAccuracyWindowRows(ctx context.Context, deviceNo string, startUnix, endUnix int64) ([]entity.History, error) {
+func stampStartForRail(h entity.History, rail PredictAccuracyRail) *int64 {
+	if rail == PredictAccuracyRailPro {
+		return h.ProExpectStartTime
+	}
+	return h.ExpectStartTime
+}
+
+func stampEndForRail(h entity.History, rail PredictAccuracyRail) *int64 {
+	if rail == PredictAccuracyRailPro {
+		return h.ProExpectEndTime
+	}
+	return h.ExpectEndTime
+}
+
+func stampAmountForRail(h entity.History, rail PredictAccuracyRail) *float64 {
+	if rail == PredictAccuracyRailPro {
+		return h.ProExpectAmount
+	}
+	return h.ExpectAmount
+}
+
+func leafIsOneShot(eventID int64, catalog map[int64]entity.Event) bool {
+	ev, ok := catalog[eventID]
+	return ok && strings.EqualFold(strings.TrimSpace(ev.EventType), "one")
+}
+
+func roundExpectAmountHalfUp(v float64) int {
+	return int(math.Floor(v + 0.5))
+}
+
+func int64Ptr(v int64) *int64 { return &v }
+
+func float64Ptr(v float64) *float64 { return &v }
+
+// sampleFromHistoryRow 用已存戳构造合格样本；无正开始预计或无效实际开始则不合格。
+func sampleFromHistoryRow(h entity.History, catalog map[int64]entity.Event, rail PredictAccuracyRail) (PredictAccuracySample, bool) {
+	start := stampStartForRail(h, rail)
+	if start == nil || *start <= 0 || h.StartTime <= 0 {
+		return PredictAccuracySample{}, false
+	}
+	expectSec := *start
+	actualSec := h.StartTime
+	oneShot := leafIsOneShot(h.EventId, catalog)
+	expectAmt := stampAmountForRail(h, rail)
+	expectEnd := stampEndForRail(h, rail)
+
+	var qtyExpect *float64
+	var qtyActual float64
+	var outAmt *float64
+	var actualAmt *float64
+	var expectDur, actualDur *int64
+	var outExpectEnd, outActualEnd *int64
+
+	if !oneShot {
+		if expectAmt != nil && *expectAmt > 0 && h.EventNumber > 0 {
+			rounded := float64(roundExpectAmountHalfUp(*expectAmt))
+			if rounded > 0 {
+				qtyExpect = &rounded
+				qtyActual = float64(h.EventNumber)
+				outAmt = float64Ptr(rounded)
+				actualAmt = float64Ptr(qtyActual)
+			}
+		}
+		if qtyExpect == nil && expectEnd != nil && *expectEnd > expectSec && h.EndTime > actualSec {
+			ed := *expectEnd - expectSec
+			ad := h.EndTime - actualSec
+			if ed > 0 && ad > 0 {
+				qtyExpect = float64Ptr(float64(ed))
+				qtyActual = float64(ad)
+				expectDur = int64Ptr(ed)
+				actualDur = int64Ptr(ad)
+				outExpectEnd = int64Ptr(*expectEnd)
+				outActualEnd = int64Ptr(h.EndTime)
+			}
+		}
+	}
+
+	score := historyCompositeScore(expectSec, actualSec, qtyExpect, qtyActual, nil, 0, qtyExpect == nil)
+	diff := actualSec - expectSec
+	if diff < 0 {
+		diff = -diff
+	}
+	name := strings.TrimSpace(h.EventName)
+	return PredictAccuracySample{
+		HistoryId:         h.Id,
+		EventId:           h.EventId,
+		EventName:         name,
+		ExpectStartTime:   expectSec,
+		ActualStartTime:   actualSec,
+		Score:             score,
+		Hit:               diff <= predictAccuracyHitWindowSec,
+		ExpectAmount:      outAmt,
+		ActualAmount:      actualAmt,
+		EventUnit:         strings.TrimSpace(h.EventUnit),
+		ExpectDurationSec: expectDur,
+		ActualDurationSec: actualDur,
+		ExpectEndTime:     outExpectEnd,
+		ActualEndTime:     outActualEnd,
+	}, true
+}
+
+// loadPredictAccuracyWindowRows 一次拉近窗内带正开始预计的 history 行。
+func loadPredictAccuracyWindowRows(ctx context.Context, deviceNo string, startUnix, endUnix int64, rail PredictAccuracyRail) ([]entity.History, error) {
 	c := dao.History.Columns()
-	rows, err := dao.History.Ctx(ctx).
+	q := dao.History.Ctx(ctx).
 		Fields(historyListSelectFields()...).
 		Where(c.DeviceNo, deviceNo).
 		WhereGTE(c.StartTime, startUnix).
-		WhereLTE(c.StartTime, endUnix).
-		WhereGT(c.ExpectStartTime, 0).
-		OrderAsc(c.StartTime).
-		Limit(predictAccuracyRowLimit).
-		All()
+		WhereLTE(c.StartTime, endUnix)
+	if rail == PredictAccuracyRailPro {
+		q = q.WhereGT(c.ProExpectStartTime, 0)
+	} else {
+		q = q.WhereGT(c.ExpectStartTime, 0)
+	}
+	rows, err := q.OrderAsc(c.StartTime).Limit(predictAccuracyRowLimit).All()
 	if err != nil {
 		return nil, err
 	}
@@ -159,68 +301,42 @@ func loadPredictAccuracyWindowRows(ctx context.Context, deviceNo string, startUn
 
 type accuracyAgg struct {
 	title  string
-	hits   []int
-	counts []int
+	scores [][]float64
 }
 
-// GetPredictAccuracyOverview 近 7 日按根聚合准确率总览。
-func GetPredictAccuracyOverview(ctx context.Context, deviceNo string) (*PredictAccuracyOverview, error) {
-	deviceNo = strings.TrimSpace(deviceNo)
-	if deviceNo == "" {
-		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+func accuracyRootTitle(rootID int64, h entity.History, catalog map[int64]entity.Event) string {
+	title := strings.TrimSpace(h.EventName)
+	if ev, ok := catalog[rootID]; ok && strings.TrimSpace(ev.Name) != "" {
+		title = strings.TrimSpace(ev.Name)
 	}
-	days := predictAccuracyWindowDays(time.Now())
-	if len(days) == 0 {
-		return &PredictAccuracyOverview{Timezone: "Asia/Shanghai", Days: days, Cards: []PredictAccuracyCard{}}, nil
+	if title == "" {
+		title = "事件#" + strconv.FormatInt(rootID, 10)
 	}
-	windowStart := days[0].DayStart
-	// 右端用「今天结束」：次日 00:00 - 1s，覆盖今日全日实际开始。
-	loc := shanghaiLoc()
-	todayEnd := time.Unix(days[len(days)-1].DayStart, 0).In(loc).AddDate(0, 0, 1).Unix() - 1
+	return title
+}
 
-	rows, err := loadPredictAccuracyWindowRows(ctx, deviceNo, windowStart, todayEnd)
-	if err != nil {
-		return nil, err
-	}
-	catalog := loadEventCatalogMap(ctx)
+// buildPredictAccuracyOverview 用已加载行聚合近窗日 %（测试可直接调用）。
+func buildPredictAccuracyOverview(rows []entity.History, catalog map[int64]entity.Event, days []PredictAccuracyDayKey, rail PredictAccuracyRail) *PredictAccuracyOverview {
 	aggs := map[int64]*accuracyAgg{}
-
 	for _, h := range rows {
-		if h.ExpectStartTime == nil || *h.ExpectStartTime <= 0 || h.StartTime <= 0 {
+		sample, ok := sampleFromHistoryRow(h, catalog, rail)
+		if !ok {
 			continue
 		}
-		expectSec := *h.ExpectStartTime
-		actualSec := h.StartTime
-		di := dayIndexInWindow(actualSec, days)
+		di := dayIndexInWindow(sample.ActualStartTime, days)
 		if di < 0 {
 			continue
 		}
 		rootID := resolveEventRootID(h.EventId, catalog)
-		agg, ok := aggs[rootID]
-		if !ok {
-			title := strings.TrimSpace(h.EventName)
-			if ev, ok2 := catalog[rootID]; ok2 && strings.TrimSpace(ev.Name) != "" {
-				title = strings.TrimSpace(ev.Name)
-			}
-			if title == "" {
-				title = "事件#" + strconv.FormatInt(rootID, 10)
-			}
+		agg, exists := aggs[rootID]
+		if !exists {
 			agg = &accuracyAgg{
-				title:  title,
-				hits:   make([]int, len(days)),
-				counts: make([]int, len(days)),
+				title:  accuracyRootTitle(rootID, h, catalog),
+				scores: make([][]float64, len(days)),
 			}
 			aggs[rootID] = agg
 		}
-		agg.counts[di]++
-		diff := actualSec - expectSec
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff <= predictAccuracyHitWindowSec {
-			agg.hits[di]++
-		}
-		// 标题：窗内较新行可刷新（rows 已按 start 升序）
+		agg.scores[di] = append(agg.scores[di], sample.Score)
 		if name := strings.TrimSpace(h.EventName); name != "" && rootID == h.EventId {
 			agg.title = name
 		}
@@ -237,12 +353,7 @@ func GetPredictAccuracyOverview(ctx context.Context, deviceNo string) (*PredictA
 		agg := aggs[id]
 		percents := make([]*int, len(days))
 		for i := range days {
-			n := agg.counts[i]
-			if n < 1 {
-				continue
-			}
-			p := int(math.Round(100.0 * float64(agg.hits[i]) / float64(n)))
-			percents[i] = &p
+			percents[i] = predictAccuracyDayPercent(agg.scores[i])
 		}
 		cards = append(cards, PredictAccuracyCard{
 			RootEventId:   id,
@@ -254,11 +365,37 @@ func GetPredictAccuracyOverview(ctx context.Context, deviceNo string) (*PredictA
 		Timezone: "Asia/Shanghai",
 		Days:     days,
 		Cards:    cards,
-	}, nil
+	}
 }
 
-// GetPredictAccuracyDaySamples 某根某上海自然日的合格样本明细。
-func GetPredictAccuracyDaySamples(ctx context.Context, deviceNo string, rootEventID int64, dayYYYYMMDD string) ([]PredictAccuracySample, error) {
+// GetPredictAccuracyOverview 近 7 日按根聚合准确率总览。rail 空串按基础轨。
+func GetPredictAccuracyOverview(ctx context.Context, deviceNo string, railRaw string) (*PredictAccuracyOverview, error) {
+	deviceNo = strings.TrimSpace(deviceNo)
+	if deviceNo == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	rail, err := ParsePredictAccuracyRail(railRaw, PredictAccuracyRailBasic)
+	if err != nil {
+		return nil, err
+	}
+	days := predictAccuracyWindowDays(predictAccuracyNow())
+	if len(days) == 0 {
+		return &PredictAccuracyOverview{Timezone: "Asia/Shanghai", Days: days, Cards: []PredictAccuracyCard{}}, nil
+	}
+	windowStart := days[0].DayStart
+	loc := shanghaiLoc()
+	todayEnd := time.Unix(days[len(days)-1].DayStart, 0).In(loc).AddDate(0, 0, 1).Unix() - 1
+
+	rows, err := predictAccuracyRowsLoader(ctx, deviceNo, windowStart, todayEnd, rail)
+	if err != nil {
+		return nil, err
+	}
+	catalog := predictAccuracyCatalogLoader(ctx)
+	return buildPredictAccuracyOverview(rows, catalog, days, rail), nil
+}
+
+// GetPredictAccuracyDaySamples 某根某上海自然日的合格样本明细。rail 空串按基础轨。
+func GetPredictAccuracyDaySamples(ctx context.Context, deviceNo string, rootEventID int64, dayYYYYMMDD string, railRaw string) ([]PredictAccuracySample, error) {
 	deviceNo = strings.TrimSpace(deviceNo)
 	dayYYYYMMDD = strings.TrimSpace(dayYYYYMMDD)
 	if deviceNo == "" {
@@ -266,6 +403,10 @@ func GetPredictAccuracyDaySamples(ctx context.Context, deviceNo string, rootEven
 	}
 	if rootEventID <= 0 {
 		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "rootEventId 无效")
+	}
+	rail, err := ParsePredictAccuracyRail(railRaw, PredictAccuracyRailBasic)
+	if err != nil {
+		return nil, err
 	}
 	loc := shanghaiLoc()
 	dayStart, err := time.ParseInLocation("2006-01-02", dayYYYYMMDD, loc)
@@ -275,33 +416,21 @@ func GetPredictAccuracyDaySamples(ctx context.Context, deviceNo string, rootEven
 	dayEnd := dayStart.AddDate(0, 0, 1).Unix() - 1
 	startUnix := dayStart.Unix()
 
-	rows, err := loadPredictAccuracyWindowRows(ctx, deviceNo, startUnix, dayEnd)
+	rows, err := predictAccuracyRowsLoader(ctx, deviceNo, startUnix, dayEnd, rail)
 	if err != nil {
 		return nil, err
 	}
-	catalog := loadEventCatalogMap(ctx)
+	catalog := predictAccuracyCatalogLoader(ctx)
 	out := make([]PredictAccuracySample, 0)
 	for _, h := range rows {
-		if h.ExpectStartTime == nil || *h.ExpectStartTime <= 0 || h.StartTime <= 0 {
-			continue
-		}
 		if resolveEventRootID(h.EventId, catalog) != rootEventID {
 			continue
 		}
-		expectSec := *h.ExpectStartTime
-		actualSec := h.StartTime
-		diff := actualSec - expectSec
-		if diff < 0 {
-			diff = -diff
+		sample, ok := sampleFromHistoryRow(h, catalog, rail)
+		if !ok {
+			continue
 		}
-		out = append(out, PredictAccuracySample{
-			HistoryId:       h.Id,
-			EventId:         h.EventId,
-			EventName:       strings.TrimSpace(h.EventName),
-			ExpectStartTime: expectSec,
-			ActualStartTime: actualSec,
-			Hit:             diff <= predictAccuracyHitWindowSec,
-		})
+		out = append(out, sample)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].ActualStartTime < out[j].ActualStartTime

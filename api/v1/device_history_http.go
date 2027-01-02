@@ -256,3 +256,61 @@ type DeviceHistoryPieceReq struct {
 type DeviceHistoryPieceRes struct {
 	List []entity.History `json:"list"`
 }
+
+// DeviceHistoryPredictAccuracyReq App 近 7 日 Pro 准确率总览。
+type DeviceHistoryPredictAccuracyReq struct {
+	g.Meta   `path:"/device/history/api/predict-accuracy" method:"get" tags:"device" summary:"App-近7日预测准确率"`
+	DeviceNo string `json:"deviceNo" p:"deviceNo" dc:"设备号"`
+	Rail     string `json:"rail" p:"rail" dc:"须为 pro"`
+}
+
+// DeviceHistoryPredictAccuracyDayKey 上海自然日键。
+type DeviceHistoryPredictAccuracyDayKey struct {
+	Date     string `json:"date"`
+	DayStart int64  `json:"dayStart"`
+}
+
+// DeviceHistoryPredictAccuracyCard 单事件根卡片。
+type DeviceHistoryPredictAccuracyCard struct {
+	RootEventId   int64  `json:"rootEventId"`
+	Title         string `json:"title"`
+	DailyPercents []*int `json:"dailyPercents"`
+}
+
+// DeviceHistoryPredictAccuracyRes App 准确率总览。
+type DeviceHistoryPredictAccuracyRes struct {
+	Timezone string                               `json:"timezone"`
+	Days     []DeviceHistoryPredictAccuracyDayKey `json:"days"`
+	Cards    []DeviceHistoryPredictAccuracyCard   `json:"cards"`
+}
+
+// DeviceHistoryPredictAccuracyDayReq App 某根某日 Pro 明细。
+type DeviceHistoryPredictAccuracyDayReq struct {
+	g.Meta      `path:"/device/history/api/predict-accuracy/day" method:"get" tags:"device" summary:"App-预测准确率日明细"`
+	DeviceNo    string `json:"deviceNo" p:"deviceNo" dc:"设备号"`
+	Rail        string `json:"rail" p:"rail" dc:"须为 pro"`
+	RootEventId int64  `json:"rootEventId" p:"rootEventId" dc:"事件根 ID"`
+	Day         string `json:"day" p:"day" dc:"yyyy-MM-dd（Asia/Shanghai）"`
+}
+
+// DeviceHistoryPredictAccuracySample App 日明细样本。
+type DeviceHistoryPredictAccuracySample struct {
+	HistoryId         int64    `json:"historyId"`
+	EventId           int64    `json:"eventId"`
+	EventName         string   `json:"eventName"`
+	ExpectStartTime   int64    `json:"expectStartTime"`
+	ActualStartTime   int64    `json:"actualStartTime"`
+	Score             float64  `json:"score"`
+	ExpectAmount      *float64 `json:"expectAmount,omitempty"`
+	ActualAmount      *float64 `json:"actualAmount,omitempty"`
+	EventUnit         string   `json:"eventUnit,omitempty"`
+	ExpectDurationSec *int64   `json:"expectDurationSec,omitempty"`
+	ActualDurationSec *int64   `json:"actualDurationSec,omitempty"`
+	ExpectEndTime     *int64   `json:"expectEndTime,omitempty"`
+	ActualEndTime     *int64   `json:"actualEndTime,omitempty"`
+}
+
+// DeviceHistoryPredictAccuracyDayRes App 日明细响应。
+type DeviceHistoryPredictAccuracyDayRes struct {
+	Samples []DeviceHistoryPredictAccuracySample `json:"samples"`
+}

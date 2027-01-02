@@ -19,11 +19,15 @@ type VoiceAdminPredictDeviceOverviewAccount struct {
 
 // VoiceAdminPredictDeviceOverviewAlert Pro 预警项。
 type VoiceAdminPredictDeviceOverviewAlert struct {
-	Level    int    `json:"level"`
-	EventId  int64  `json:"eventId"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	JudgedAt int64  `json:"judgedAt,omitempty"`
+	Level      int     `json:"level"`
+	EventId    int64   `json:"eventId"`
+	Code       string  `json:"code"`
+	Message    string  `json:"message"`
+	JudgedAt   int64   `json:"judgedAt,omitempty"`
+	MetricKind string  `json:"metricKind,omitempty"`
+	TodayValue float64 `json:"todayValue"`
+	UsualValue float64 `json:"usualValue"`
+	Unit       string  `json:"unit,omitempty"`
 }
 
 // VoiceAdminPredictDeviceOverviewML 宝宝机器学习态。

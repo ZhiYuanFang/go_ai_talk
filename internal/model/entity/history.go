@@ -19,7 +19,10 @@ type History struct {
 	MediaType       int      `json:"mediaType"       ` //
 	ImageKeys       string   `json:"imageKeys"       ` //
 	VideoKey        string   `json:"videoKey"        ` //
-	ExpectStartTime *int64   `json:"expectStartTime,omitempty" ` // 预计开始 unix 秒；NULL=未传
-	ExpectEndTime   *int64   `json:"expectEndTime,omitempty"   ` // 预计结束 unix 秒；NULL=未传
-	ExpectAmount    *float64 `json:"expectAmount,omitempty"    ` // 预计数量（浮点）；NULL=未传
+	ExpectStartTime    *int64   `json:"expectStartTime,omitempty"    ` // 预计开始 unix 秒；NULL=未传
+	ExpectEndTime      *int64   `json:"expectEndTime,omitempty"      ` // 预计结束 unix 秒；NULL=未传
+	ExpectAmount       *float64 `json:"expectAmount,omitempty"       ` // 预计数量（浮点）；NULL=未传
+	ProExpectStartTime *int64   `json:"proExpectStartTime,omitempty" ` // Pro 预计开始 unix 秒；NULL=未打戳
+	ProExpectEndTime   *int64   `json:"proExpectEndTime,omitempty"   ` // Pro 预计结束 unix 秒；NULL=未打戳
+	ProExpectAmount    *float64 `json:"proExpectAmount,omitempty"    ` // Pro 预计数量（浮点）；NULL=未打戳
 }

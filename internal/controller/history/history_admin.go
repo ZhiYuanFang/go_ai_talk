@@ -197,12 +197,12 @@ func (c *HistoryAdminCtrl) EventDelete(ctx context.Context, req *v1.DeviceAdminH
 }
 
 // PredictAccuracy GET /device/admin/api/history/predict-accuracy
-// 近 7 日按事件根准确率柱数据；计分对齐 Flutter（1800s / 仅 expectStartTime）。
+// 近 7 日按事件根准确率柱数据；两轨都合成分。省略 rail 为基础轨。
 func (c *HistoryAdminCtrl) PredictAccuracy(ctx context.Context, req *v1.DeviceAdminHistoryPredictAccuracyReq) (res *v1.DeviceAdminHistoryPredictAccuracyRes, err error) {
 	if err = c.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	out, err := histsvc.GetPredictAccuracyOverview(ctx, req.DeviceNo)
+	out, err := histsvc.GetPredictAccuracyOverview(ctx, req.DeviceNo, req.Rail)
 	if err != nil {
 		return nil, err
 	}
@@ -233,19 +233,27 @@ func (c *HistoryAdminCtrl) PredictAccuracyDay(ctx context.Context, req *v1.Devic
 	if err = c.requireAdmin(ctx); err != nil {
 		return nil, err
 	}
-	samples, err := histsvc.GetPredictAccuracyDaySamples(ctx, req.DeviceNo, req.RootEventId, req.Day)
+	samples, err := histsvc.GetPredictAccuracyDaySamples(ctx, req.DeviceNo, req.RootEventId, req.Day, req.Rail)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]v1.DeviceAdminHistoryPredictAccuracySample, 0, len(samples))
 	for _, s := range samples {
 		out = append(out, v1.DeviceAdminHistoryPredictAccuracySample{
-			HistoryId:       s.HistoryId,
-			EventId:         s.EventId,
-			EventName:       s.EventName,
-			ExpectStartTime: s.ExpectStartTime,
-			ActualStartTime: s.ActualStartTime,
-			Hit:             s.Hit,
+			HistoryId:         s.HistoryId,
+			EventId:           s.EventId,
+			EventName:         s.EventName,
+			ExpectStartTime:   s.ExpectStartTime,
+			ActualStartTime:   s.ActualStartTime,
+			Score:             s.Score,
+			Hit:               s.Hit,
+			ExpectAmount:      s.ExpectAmount,
+			ActualAmount:      s.ActualAmount,
+			EventUnit:         s.EventUnit,
+			ExpectDurationSec: s.ExpectDurationSec,
+			ActualDurationSec: s.ActualDurationSec,
+			ExpectEndTime:     s.ExpectEndTime,
+			ActualEndTime:     s.ActualEndTime,
 		})
 	}
 	return &v1.DeviceAdminHistoryPredictAccuracyDayRes{Samples: out}, nil

@@ -74,7 +74,10 @@ func (c *DevicePredictRailController) SnapshotGet(ctx context.Context, req *v1.D
 	}
 	alerts := make([]v1.PredictProAlertItem, 0, len(disp.Alerts))
 	for _, a := range disp.Alerts {
-		alerts = append(alerts, v1.PredictProAlertItem{Level: a.Level, EventId: a.EventId, Code: a.Code, Message: a.Message, JudgedAt: a.JudgedAt})
+		alerts = append(alerts, v1.PredictProAlertItem{
+			Level: a.Level, EventId: a.EventId, Code: a.Code, Message: a.Message, JudgedAt: a.JudgedAt,
+			MetricKind: a.MetricKind, TodayValue: a.TodayValue, UsualValue: a.UsualValue, Unit: a.Unit,
+		})
 	}
 	activeEtas := make([]v1.PredictActiveEtaItem, 0, len(disp.ActiveEtas))
 	for _, it := range disp.ActiveEtas {

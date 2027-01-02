@@ -141,7 +141,7 @@
                 <div id="predictOverviewDisplayFail" class="muted" style="display:none;margin:0 0 8px;line-height:1.6;"></div>
                 <div id="predictOverviewMl" class="muted" style="margin:0 0 8px;line-height:1.6;">机器学习：—</div>
                 <div id="predictOverviewProEmpty" class="muted" style="display:none;margin:0 0 10px;">暂无</div>
-                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开本来预计、最多 3 条综合因素与当前钟点。</div>
+                <div class="muted" style="margin:0 0 6px;">点击 Pro 行可展开白话预测原因。</div>
                 <div class="table-wrap scroll-max-20" id="predictOverviewProWrap">
                     <table>
                         <thead>
@@ -202,32 +202,67 @@
             </div>
         </div>
         <p class="muted" style="margin:0 0 10px;">
-            仿 App 预测竖列表：近 7 日开始时刻命中率（|实际−预计|≤30 分钟，仅已存 expectStartTime）。时区
+            仿 App 预测竖列表：近 7 日合成分（开始时刻 ≤30 分钟满分、≥120 分钟零分；有量或时长时 0.7×时间 + 0.3×量）。时区
             <strong id="predictAccuracyTz">Asia/Shanghai</strong>。与上方「预测上报」Redis 卡无关。
         </p>
-        <div class="hub-md" id="predictAccuracyLayout">
-            <div class="hub-md-master">
-                <div id="predictAccuracyEmpty" class="muted" style="display:none;">近 7 日暂无预测对照</div>
-                <div id="predictAccuracyCards" class="predict-acc-cards"></div>
-            </div>
-            <div class="hub-md-detail">
-                <div class="hub-md-empty muted" id="predictAccuracyDetailEmpty">点击左侧某日柱查看预测小结</div>
-                <div class="detail-panel hidden" id="predictAccuracyDetailPanel">
-                    <div class="meta-row" style="margin-bottom:8px;">
-                        <strong id="predictAccuracyDetailTitle"></strong>
-                        <button type="button" class="btn-secondary" id="predictAccuracyBackBtn">近7日</button>
+        <div class="predict-acc-rails">
+            <div class="predict-acc-rail" data-rail="basic">
+                <h4 class="predict-acc-rail-title">基础轨</h4>
+                <div class="hub-md" id="predictAccuracyLayoutBasic">
+                    <div class="hub-md-master">
+                        <div id="predictAccuracyEmptyBasic" class="muted" style="display:none;">近 7 日暂无预测对照</div>
+                        <div id="predictAccuracyCardsBasic" class="predict-acc-cards"></div>
                     </div>
-                    <div class="table-wrap scroll-max-20">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>预计开始</th>
-                                    <th>实际开始</th>
-                                    <th>命中</th>
-                                </tr>
-                            </thead>
-                            <tbody id="predictAccuracyDetailBody"></tbody>
-                        </table>
+                    <div class="hub-md-detail">
+                        <div class="hub-md-empty muted" id="predictAccuracyDetailEmptyBasic">点击左侧某日柱查看预测小结</div>
+                        <div class="detail-panel hidden" id="predictAccuracyDetailPanelBasic">
+                            <div class="meta-row" style="margin-bottom:8px;">
+                                <strong id="predictAccuracyDetailTitleBasic"></strong>
+                                <button type="button" class="btn-secondary" id="predictAccuracyBackBtnBasic">近7日</button>
+                            </div>
+                            <div class="table-wrap scroll-max-20">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>预计开始</th>
+                                            <th>实际开始</th>
+                                            <th>合成分</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="predictAccuracyDetailBodyBasic"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="predict-acc-rail" data-rail="pro">
+                <h4 class="predict-acc-rail-title">Pro 轨</h4>
+                <div class="hub-md" id="predictAccuracyLayoutPro">
+                    <div class="hub-md-master">
+                        <div id="predictAccuracyEmptyPro" class="muted" style="display:none;">近 7 日暂无 Pro 预测对照</div>
+                        <div id="predictAccuracyCardsPro" class="predict-acc-cards"></div>
+                    </div>
+                    <div class="hub-md-detail">
+                        <div class="hub-md-empty muted" id="predictAccuracyDetailEmptyPro">点击左侧某日柱查看 Pro 预测小结</div>
+                        <div class="detail-panel hidden" id="predictAccuracyDetailPanelPro">
+                            <div class="meta-row" style="margin-bottom:8px;">
+                                <strong id="predictAccuracyDetailTitlePro"></strong>
+                                <button type="button" class="btn-secondary" id="predictAccuracyBackBtnPro">近7日</button>
+                            </div>
+                            <div class="table-wrap scroll-max-20">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>预计开始</th>
+                                            <th>实际开始</th>
+                                            <th>合成分</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="predictAccuracyDetailBodyPro"></tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -570,6 +605,15 @@
             return formatRelativeCalendarDay(dt, viewNow) + ' ' + hm;
         }
 
+        function formatPredictReasonClock(sec, now){
+            const n = Number(sec);
+            if(!n || n <= 0){ return ''; }
+            const dt = new Date(n * 1000);
+            if(Number.isNaN(dt.getTime())){ return ''; }
+            const viewNow = now || new Date();
+            return formatRelativeCalendarDay(dt, viewNow) + ' ' + formatPredictHm(dt);
+        }
+
         function shanghaiMmDdHm(sec){
             const n = Number(sec);
             if(!n || n <= 0){ return ''; }
@@ -610,12 +654,111 @@
             return out;
         }
 
+        function isLegacyClockListSummary(summary){
+            const text = String(summary || '').trim();
+            if(!text){ return true; }
+            if(text.indexOf('抽掉') >= 0){ return true; }
+            if(text.indexOf('综合因素') >= 0){ return true; }
+            return /变化\s*[+\-]?\d+\s*秒/.test(text);
+        }
+
+        function reasonFactorSituation(reason, now){
+            const influences = Array.isArray(reason && reason.influences) ? reason.influences.slice(0, 3) : [];
+            return influences.map(function(inf){
+                const title = (inf && (inf.title || inf.eventId)) || '记录';
+                const clock = formatPredictReasonClock(inf && inf.startAt, now);
+                return clock ? (clock + ' ' + title) : String(title);
+            }).join('、');
+        }
+
+        function reasonExpectPhrase(block){
+            const src = block || {};
+            if(src.expectKind === 'duration' && Number(src.expectDurationSec) > 0){
+                return '用时约 ' + formatReasonDuration(src.expectDurationSec);
+            }
+            if(src.expectKind === 'amount' && Number(src.expectAmount) > 0){
+                return '用量约 ' + src.expectAmount + (src.expectUnit || '');
+            }
+            return '';
+        }
+
+        function reasonExpectChangeDir(baseline, conclusion){
+            const base = baseline || {};
+            const now = conclusion || {};
+            if(base.expectKind === 'amount' || now.expectKind === 'amount'){
+                const baseAmt = Number(base.expectAmount) || 0;
+                const nowAmt = Number(now.expectAmount) || 0;
+                if(baseAmt > 0 && nowAmt > 0){
+                    if(nowAmt > baseAmt){ return 1; }
+                    if(nowAmt < baseAmt){ return -1; }
+                }
+            }
+            if(base.expectKind === 'duration' || now.expectKind === 'duration'){
+                const baseDur = Number(base.expectDurationSec) || 0;
+                const nowDur = Number(now.expectDurationSec) || 0;
+                if(baseDur > 0 && nowDur > 0){
+                    if(nowDur > baseDur){ return 1; }
+                    if(nowDur < baseDur){ return -1; }
+                }
+            }
+            return 0;
+        }
+
+        function buildColloquialReasonSummary(reason, now){
+            const baseline = (reason && reason.baseline) || {};
+            const conclusion = (reason && reason.conclusion) || {};
+            const endAt = Number(conclusion.expectEndAt) || 0;
+            const nextAt = Number(conclusion.nextAt) || 0;
+            if(endAt > 0 && nextAt <= 0){
+                const usualDur = Number(((reason && reason.usual) || {}).durationSec) || 0;
+                const usual = usualDur > 0 ? ('已观察用时约 ' + formatReasonDuration(usualDur)) : '';
+                const endClock = formatPredictReasonClock(endAt, now);
+                let endText = endClock ? ('这次预计 ' + endClock + ' 结束') : '这次已给出预计结束';
+                const expectDur = Number(conclusion.expectDurationSec) || 0;
+                if(expectDur > 0){
+                    endText += '，用时约 ' + formatReasonDuration(expectDur);
+                }
+                const situation = reasonFactorSituation(reason, now);
+                const body = situation ? ('结合 ' + situation + '，' + endText) : endText;
+                return usual ? (usual + '。' + body + '。') : (body + '。');
+            }
+            const baseAt = Number(baseline.nextAt) || 0;
+            const baseClock = formatPredictReasonClock(baseAt, now);
+            const baseExpect = reasonExpectPhrase(baseline);
+            const baseText = baseClock
+                ? ('本来预计 ' + baseClock + (baseExpect ? '，' + baseExpect : ''))
+                : '本来预计暂无';
+            const nowClock = formatPredictReasonClock(nextAt, now);
+            const nowExpect = reasonExpectPhrase(conclusion);
+            const expectTail = nowExpect ? '，' + nowExpect : '';
+            const expectDir = reasonExpectChangeDir(baseline, conclusion);
+            const moreLess = expectDir > 0 ? '，比本来预计多了' : (expectDir < 0 ? '，比本来预计少了' : '');
+            let adjust = '当前预计已给出' + expectTail;
+            if(baseAt > 0 && nextAt > baseAt && nowClock){
+                adjust = '往后调到 ' + nowClock + expectTail + moreLess;
+            }else if(baseAt > 0 && nextAt > 0 && nextAt < baseAt && nowClock){
+                adjust = '往前调到 ' + nowClock + expectTail + moreLess;
+            }else if(expectDir !== 0 && nowClock){
+                adjust = '时刻仍是 ' + nowClock + expectTail + moreLess;
+            }else if(nowClock){
+                adjust = '当前仍按 ' + nowClock + ' 预计' + expectTail;
+            }
+            const situation = reasonFactorSituation(reason, now);
+            if(situation){
+                return baseText + '。因为 ' + situation + '，所以' + adjust + '。';
+            }
+            return baseText + '。' + adjust + '。';
+        }
+
         function translateReasonSummary(reason, now){
             let summary = String((reason && reason.summary) || '').trim();
+            if(isLegacyClockListSummary(summary)){
+                summary = buildColloquialReasonSummary(reason, now);
+            }
             if(!summary){ return ''; }
             collectReasonUnix(reason).forEach(function(ts){
                 const raw = shanghaiMmDdHm(ts);
-                const rel = formatPredictRelativeClock(ts, now);
+                const rel = formatPredictReasonClock(ts, now);
                 if(raw && rel){
                     summary = summary.split(raw).join(rel);
                 }
@@ -657,6 +800,9 @@
             const shanghai = shanghaiMmDdHm(judged);
             if(shanghai && msg.indexOf(shanghai) >= 0){
                 return msg.split(shanghai).join(clock);
+            }
+            if(/^\d{1,2}:\d{2}/.test(msg)){
+                return msg.replace(/^\d{1,2}:\d{2}/, clock);
             }
             return msg.replace(/\d{2}-\d{2}\s+\d{2}:\d{2}/, clock);
         }
@@ -974,44 +1120,11 @@
             if(!reason || typeof reason !== 'object'){
                 return '<div class="muted">暂无预测原因</div>';
             }
-            const baseline = reason.baseline || {};
-            const conclusion = reason.conclusion || {};
-            const influences = Array.isArray(reason.influences) ? reason.influences.slice(0, 3) : [];
-            const baseBits = [];
-            if(Number(baseline.nextAt) > 0){
-                baseBits.push((formatPredictUnix(baseline.nextAt).text || baseline.nextAt));
-            }
-            if(baseline.expectKind === 'duration' && Number(baseline.expectDurationSec) > 0){
-                baseBits.push('用时约 ' + formatReasonDuration(baseline.expectDurationSec));
-            }
-            if(baseline.expectKind === 'amount' && Number(baseline.expectAmount) > 0){
-                baseBits.push('用量约 ' + baseline.expectAmount + (baseline.expectUnit || ''));
-            }
-            const infBits = influences.map(function(inf){
-                const title = inf.title || inf.eventId || '记录';
-                const clock = formatPredictUnix(inf.startAt).text || '';
-                return (clock ? clock + ' ' : '') + title;
-            });
-            const conclBits = [];
-            if(Number(conclusion.nextAt) > 0){
-                conclBits.push(formatPredictUnix(conclusion.nextAt).text || conclusion.nextAt);
-            }
-            if(conclusion.expectKind === 'duration' && Number(conclusion.expectDurationSec) > 0){
-                conclBits.push('用时约 ' + formatReasonDuration(conclusion.expectDurationSec));
-            }
-            if(conclusion.expectKind === 'amount' && Number(conclusion.expectAmount) > 0){
-                conclBits.push('用量约 ' + conclusion.expectAmount + (conclusion.expectUnit || ''));
-            }
-            if(Number(conclusion.expectEndAt) > 0){
-                conclBits.push('预计结束 ' + (formatPredictUnix(conclusion.expectEndAt).text || conclusion.expectEndAt));
-            }
             const summary = translateReasonSummary(reason);
-            return '<div style="line-height:1.6;">' +
-                '<div><strong>本来预计</strong>：' + escapeHtml(baseBits.length ? baseBits.join('，') : '暂无') + '</div>' +
-                '<div><strong>综合因素</strong>：' + escapeHtml(infBits.length ? infBits.join('；') : '没有综合其它事件') + '</div>' +
-                '<div><strong>当前预计</strong>：' + escapeHtml(conclBits.length ? conclBits.join('，') : '本次已给出预测') + '</div>' +
-                (summary ? '<div class="muted">' + escapeHtml(summary) + '</div>' : '') +
-                '</div>';
+            if(!summary){
+                return '<div class="muted">暂无预测原因</div>';
+            }
+            return '<div style="line-height:1.6;">' + escapeHtml(summary) + '</div>';
         }
 
         function bindOverviewReasonToggle(tr, detailTr){
@@ -1381,7 +1494,10 @@
             connectPredictProSSE();
         }
 
-        let predictAccuracyState = { days: [], cards: [], selected: null };
+        const predictAccuracyRails = {
+            basic: { suffix: 'Basic', rail: 'basic', state: { days: [], cards: [], selected: null } },
+            pro: { suffix: 'Pro', rail: 'pro', state: { days: [], cards: [], selected: null } }
+        };
 
         function predictAccuracyDayLabel(dateStr, days){
             if(!dateStr || !days || !days.length) return dateStr || '';
@@ -1394,21 +1510,29 @@
             return dateStr;
         }
 
-        function hidePredictAccuracyDetail(){
-            predictAccuracyState.selected = null;
-            document.getElementById('predictAccuracyDetailPanel').classList.add('hidden');
-            document.getElementById('predictAccuracyDetailEmpty').style.display = '';
-            document.getElementById('predictAccuracyDetailBody').innerHTML = '';
+        function hidePredictAccuracyDetail(railKey){
+            const cfg = predictAccuracyRails[railKey];
+            if(!cfg) return;
+            cfg.state.selected = null;
+            document.getElementById('predictAccuracyDetailPanel' + cfg.suffix).classList.add('hidden');
+            document.getElementById('predictAccuracyDetailEmpty' + cfg.suffix).style.display = '';
+            document.getElementById('predictAccuracyDetailBody' + cfg.suffix).innerHTML = '';
         }
 
-        function renderPredictAccuracyCards(payload){
-            const wrap = document.getElementById('predictAccuracyCards');
-            const empty = document.getElementById('predictAccuracyEmpty');
+        function hideAllPredictAccuracyDetails(){
+            hidePredictAccuracyDetail('basic');
+            hidePredictAccuracyDetail('pro');
+        }
+
+        function renderPredictAccuracyCards(railKey, payload){
+            const cfg = predictAccuracyRails[railKey];
+            const wrap = document.getElementById('predictAccuracyCards' + cfg.suffix);
+            const empty = document.getElementById('predictAccuracyEmpty' + cfg.suffix);
             wrap.innerHTML = '';
             const days = (payload && payload.days) || [];
             const cards = (payload && payload.cards) || [];
-            predictAccuracyState.days = days;
-            predictAccuracyState.cards = cards;
+            cfg.state.days = days;
+            cfg.state.cards = cards;
             if(payload && payload.timezone){
                 document.getElementById('predictAccuracyTz').textContent = payload.timezone;
             }
@@ -1442,7 +1566,6 @@
                         const rod = document.createElement('div');
                         rod.className = 'predict-acc-rod';
                         const h = Math.max(2, Math.min(100, Number(pct) || 0));
-                        // 相对图区可用高度的像素柱高（避免 % 在 flex 子项上塌缩）
                         rod.style.height = Math.max(2, Math.round(56 * h / 100)) + 'px';
                         rodWrap.appendChild(rod);
                     }
@@ -1456,7 +1579,7 @@
                         btn.addEventListener('click', function(ev){
                             ev.preventDefault();
                             ev.stopPropagation();
-                            openPredictAccuracyDay(card.rootEventId, card.title, d.date);
+                            openPredictAccuracyDay(railKey, card.rootEventId, card.title, d.date);
                         });
                     }
                     bars.appendChild(btn);
@@ -1466,12 +1589,13 @@
             });
         }
 
-        async function openPredictAccuracyDay(rootEventId, title, day){
-            const panel = document.getElementById('predictAccuracyDetailPanel');
-            const empty = document.getElementById('predictAccuracyDetailEmpty');
-            const body = document.getElementById('predictAccuracyDetailBody');
-            const titleEl = document.getElementById('predictAccuracyDetailTitle');
-            predictAccuracyState.selected = { rootEventId: rootEventId, day: day };
+        async function openPredictAccuracyDay(railKey, rootEventId, title, day){
+            const cfg = predictAccuracyRails[railKey];
+            const panel = document.getElementById('predictAccuracyDetailPanel' + cfg.suffix);
+            const empty = document.getElementById('predictAccuracyDetailEmpty' + cfg.suffix);
+            const body = document.getElementById('predictAccuracyDetailBody' + cfg.suffix);
+            const titleEl = document.getElementById('predictAccuracyDetailTitle' + cfg.suffix);
+            cfg.state.selected = { rootEventId: rootEventId, day: day };
             titleEl.textContent = (title || ('事件#' + rootEventId)) + ' · ' + day;
             empty.style.display = 'none';
             panel.classList.remove('hidden');
@@ -1480,7 +1604,8 @@
                 const qs = new URLSearchParams({
                     deviceNo: deviceNo,
                     rootEventId: String(rootEventId),
-                    day: day
+                    day: day,
+                    rail: cfg.rail
                 });
                 const data = await api('/device/admin/api/history/predict-accuracy/day?' + qs.toString());
                 const samples = (data && data.samples) || [];
@@ -1491,10 +1616,11 @@
                 }
                 samples.forEach(function(s){
                     const tr = document.createElement('tr');
+                    const score = (s.score == null || s.score === '') ? '' : String(Math.round(Number(s.score)));
                     tr.innerHTML =
                         cellWithUnix(s.expectStartTime) +
                         cellWithUnix(s.actualStartTime) +
-                        '<td>' + (s.hit ? '✓' : '✗') + '</td>';
+                        '<td>' + escapeHtml(score) + '</td>';
                     body.appendChild(tr);
                 });
             }catch(e){
@@ -1503,19 +1629,28 @@
             }
         }
 
+        async function loadPredictAccuracyRail(railKey){
+            const cfg = predictAccuracyRails[railKey];
+            hidePredictAccuracyDetail(railKey);
+            const data = await api(
+                '/device/admin/api/history/predict-accuracy?deviceNo=' +
+                encodeURIComponent(deviceNo) + '&rail=' + encodeURIComponent(cfg.rail)
+            );
+            renderPredictAccuracyCards(railKey, data || { days: [], cards: [] });
+        }
+
         async function loadPredictAccuracy(){
             const statusEl = document.getElementById('predictAccuracyStatus');
-            hidePredictAccuracyDetail();
+            hideAllPredictAccuracyDetails();
             if(!deviceNo){
-                renderPredictAccuracyCards({ days: [], cards: [] });
+                renderPredictAccuracyCards('basic', { days: [], cards: [] });
+                renderPredictAccuracyCards('pro', { days: [], cards: [] });
                 statusEl.textContent = '未指定设备号';
                 return;
             }
             statusEl.textContent = '加载中…';
-            const data = await api(
-                '/device/admin/api/history/predict-accuracy?deviceNo=' + encodeURIComponent(deviceNo)
-            );
-            renderPredictAccuracyCards(data || { days: [], cards: [] });
+            await loadPredictAccuracyRail('basic');
+            await loadPredictAccuracyRail('pro');
             statusEl.textContent = '已刷新 · ' + new Date().toLocaleString();
         }
 
@@ -1750,8 +1885,11 @@
                     '刷新失败：' + (e.message || '未知错误');
             }
         });
-        document.getElementById('predictAccuracyBackBtn').addEventListener('click', () => {
-            hidePredictAccuracyDetail();
+        document.getElementById('predictAccuracyBackBtnBasic').addEventListener('click', () => {
+            hidePredictAccuracyDetail('basic');
+        });
+        document.getElementById('predictAccuracyBackBtnPro').addEventListener('click', () => {
+            hidePredictAccuracyDetail('pro');
         });
         historyPageSizeSelect.addEventListener('change', async () => {
             historyPageSize = Math.max(1, Number(historyPageSizeSelect.value || 20));

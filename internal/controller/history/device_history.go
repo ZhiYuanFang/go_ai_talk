@@ -11,6 +11,7 @@ import (
 	"hello/internal/model/entity"
 	contracts "hello/internal/services/contracts"
 	histsvc "hello/internal/services/history"
+
 	"hello/internal/shared/eventlogo"
 
 	"github.com/gogf/gf/v2/errors/gcode"
@@ -496,4 +497,73 @@ func (c *HistoryCtrl) EventBatch(ctx context.Context, req *v1.DeviceHistoryEvent
 		results = append(results, one)
 	}
 	return &v1.DeviceHistoryEventBatchRes{Results: results}, nil
+}
+
+func requireAppProRail(rail string) error {
+	parsed, err := histsvc.ParsePredictAccuracyRail(rail, histsvc.PredictAccuracyRailPro)
+	if err != nil {
+		return err
+	}
+	if parsed != histsvc.PredictAccuracyRailPro {
+		return gerror.NewCode(gcode.CodeInvalidParameter, "App 准确率须 rail=pro")
+	}
+	return nil
+}
+
+func appAccuracyOverview(out *histsvc.PredictAccuracyOverview) *v1.DeviceHistoryPredictAccuracyRes {
+	days := make([]v1.DeviceHistoryPredictAccuracyDayKey, 0, len(out.Days))
+	for _, d := range out.Days {
+		days = append(days, v1.DeviceHistoryPredictAccuracyDayKey{Date: d.Date, DayStart: d.DayStart})
+	}
+	cards := make([]v1.DeviceHistoryPredictAccuracyCard, 0, len(out.Cards))
+	for _, card := range out.Cards {
+		cards = append(cards, v1.DeviceHistoryPredictAccuracyCard{
+			RootEventId:   card.RootEventId,
+			Title:         card.Title,
+			DailyPercents: card.DailyPercents,
+		})
+	}
+	return &v1.DeviceHistoryPredictAccuracyRes{Timezone: out.Timezone, Days: days, Cards: cards}
+}
+
+// PredictAccuracy GET /device/history/api/predict-accuracy — 只读已存 Pro 戳。
+func (c *HistoryCtrl) PredictAccuracy(ctx context.Context, req *v1.DeviceHistoryPredictAccuracyReq) (res *v1.DeviceHistoryPredictAccuracyRes, err error) {
+	if err = requireAppProRail(req.Rail); err != nil {
+		return nil, err
+	}
+	out, err := histsvc.GetPredictAccuracyOverview(ctx, req.DeviceNo, string(histsvc.PredictAccuracyRailPro))
+	if err != nil {
+		return nil, err
+	}
+	return appAccuracyOverview(out), nil
+}
+
+// PredictAccuracyDay GET /device/history/api/predict-accuracy/day — 只读已存 Pro 戳。
+func (c *HistoryCtrl) PredictAccuracyDay(ctx context.Context, req *v1.DeviceHistoryPredictAccuracyDayReq) (res *v1.DeviceHistoryPredictAccuracyDayRes, err error) {
+	if err = requireAppProRail(req.Rail); err != nil {
+		return nil, err
+	}
+	samples, err := histsvc.GetPredictAccuracyDaySamples(ctx, req.DeviceNo, req.RootEventId, req.Day, string(histsvc.PredictAccuracyRailPro))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]v1.DeviceHistoryPredictAccuracySample, 0, len(samples))
+	for _, s := range samples {
+		out = append(out, v1.DeviceHistoryPredictAccuracySample{
+			HistoryId:         s.HistoryId,
+			EventId:           s.EventId,
+			EventName:         s.EventName,
+			ExpectStartTime:   s.ExpectStartTime,
+			ActualStartTime:   s.ActualStartTime,
+			Score:             s.Score,
+			ExpectAmount:      s.ExpectAmount,
+			ActualAmount:      s.ActualAmount,
+			EventUnit:         s.EventUnit,
+			ExpectDurationSec: s.ExpectDurationSec,
+			ActualDurationSec: s.ActualDurationSec,
+			ExpectEndTime:     s.ExpectEndTime,
+			ActualEndTime:     s.ActualEndTime,
+		})
+	}
+	return &v1.DeviceHistoryPredictAccuracyDayRes{Samples: out}, nil
 }

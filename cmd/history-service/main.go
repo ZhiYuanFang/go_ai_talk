@@ -10,6 +10,7 @@ import (
 	"hello/internal/platform/loggercfg"
 	"hello/internal/platform/rediscfg"
 	"hello/internal/platform/runtimecheck"
+	historysvc "hello/internal/services/history"
 	_ "hello/internal/shared/runtime"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -23,6 +24,10 @@ func main() {
 	// 统一 fail-fast：关键依赖不可用时 history-service 不进入监听态。
 	if err := runtimecheck.CheckDependencies(ctx, runtimecheck.DependencyOptions{RequireRabbitMQ: false}); err != nil {
 		glog.Fatalf(ctx, "dependency check failed: %v", err)
+		return
+	}
+	if err := historysvc.EnsureHistoryProExpectColumns(ctx); err != nil {
+		glog.Fatalf(ctx, "history pro expect schema ensure failed: %v", err)
 		return
 	}
 	s := g.Server("history-service")

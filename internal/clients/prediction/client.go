@@ -49,11 +49,15 @@ type ActiveEtaPredict struct {
 
 // Alert 结构化节律告警。
 type Alert struct {
-	Level    int    `json:"level"`
-	EventId  int64  `json:"eventId"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	JudgedAt int64  `json:"judgedAt,omitempty"`
+	Level      int     `json:"level"`
+	EventId    int64   `json:"eventId"`
+	Code       string  `json:"code"`
+	Message    string  `json:"message"`
+	JudgedAt   int64   `json:"judgedAt,omitempty"`
+	MetricKind string  `json:"metricKind,omitempty"`
+	TodayValue float64 `json:"todayValue"`
+	UsualValue float64 `json:"usualValue"`
+	Unit       string  `json:"unit,omitempty"`
 }
 
 // InferResult 推理响应。
@@ -264,6 +268,47 @@ func NotifyDeliverAsync(n DeliverNotify) {
 			glog.Warningf(ctx, "[clients/prediction] deliver notify failed deviceNoLen=%d err=%v", len(strings.TrimSpace(n.DeviceNo)), err)
 		}
 	}()
+}
+
+// InferPrefixReq 准确率重放用的前缀窗推理入参。截止点不含该历史行自身。
+type InferPrefixReq struct {
+	DeviceNo        string
+	BeforeStartTime int64
+	BeforeHistoryID int64
+}
+
+// InferPrefix 用当前在线模型、截到目标行之前的历史窗推理。
+// 不得改走现网 infer：直播 infer 只返回墙钟之后的 nextAt，不能给历史行打戳。
+func InferPrefix(ctx context.Context, req InferPrefixReq) (*InferResult, error) {
+	dn := strings.TrimSpace(req.DeviceNo)
+	if dn == "" {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "deviceNo 不能为空")
+	}
+	if req.BeforeStartTime <= 0 || req.BeforeHistoryID <= 0 {
+		return nil, gerror.NewCode(gcode.CodeInvalidParameter, "前缀截止无效")
+	}
+	body, err := postJSON(ctx, "/v1/internal/infer-prefix", map[string]interface{}{
+		"deviceNo":        dn,
+		"beforeStartTime": req.BeforeStartTime,
+		"beforeHistoryId": req.BeforeHistoryID,
+	}, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var out InferResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, newCallError(FailKindParse, 0, err.Error(), err)
+	}
+	if out.Events == nil {
+		out.Events = []EventPredict{}
+	}
+	if out.Alerts == nil {
+		out.Alerts = []Alert{}
+	}
+	if out.ActiveEtas == nil {
+		out.ActiveEtas = []ActiveEtaPredict{}
+	}
+	return &out, nil
 }
 
 // Infer 按各预测桶当时最近至多 30 条非预约推理。createdNonAppointment 仅新建非预约时为 true。

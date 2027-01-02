@@ -108,5 +108,14 @@ func historyToNotifyPayload(ctx context.Context, h entity.History) map[string]in
 	if h.ExpectAmount != nil {
 		payload["expectAmount"] = *h.ExpectAmount
 	}
+	if h.ProExpectStartTime != nil {
+		payload["proExpectStartTime"] = *h.ProExpectStartTime
+	}
+	if h.ProExpectEndTime != nil {
+		payload["proExpectEndTime"] = *h.ProExpectEndTime
+	}
+	if h.ProExpectAmount != nil {
+		payload["proExpectAmount"] = *h.ProExpectAmount
+	}
 	return payload
 }
