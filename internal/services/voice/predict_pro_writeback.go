@@ -392,7 +392,7 @@ func adjudicatePredictProItem(old PredictImminentPendingItem, hasOld bool, neu *
 	if neu != nil && !isPredictUnixSecond(neu.NextAt) {
 		neu = nil
 	}
-	// Python 省略该叶则省略（含原猜点超过 12 小时）；给出 unix 秒点则采用本次结果，含超时满 2 小时后的改猜点，以及过点不足 2 小时的原猜点。旧展示不得把 Python 已省略的叶留下。
+	// Python 省略该叶则省略（含原猜点超过 12 小时，以及进行中根不再给出下次时刻）；给出 unix 秒点则采用本次结果，含超时满 2 小时后的改猜点，以及过点不足 2 小时的原猜点。旧展示不得把 Python 已省略的叶留下。
 	if neu == nil || !isPredictUnixSecond(neu.NextAt) {
 		return PredictImminentPendingItem{}, false
 	}
